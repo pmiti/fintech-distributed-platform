@@ -1,1 +1,12 @@
-Generic single-database configuration with an async dbapi.
+Directorio de Alembic (entorno: migraciones de base de datos).
+
+RESPONSABILIDAD
+env.py configura la ejecución, script.py.mako es la plantilla y versions/ guarda
+las revisiones del esquema.
+
+POO / SOLID
+No hay clases. S: cada archivo tiene una única función.
+
+EN LA ENTREVISTA
+"El esquema se versiona junto al código y se puede reproducir en cualquier
+entorno con 'alembic upgrade head'".

@@ -1,7 +1,26 @@
-"""API integration tests against a real, already migrated PostgreSQL.
+"""Tests de integración de la API contra un PostgreSQL real y ya migrado.
 
-Skipped unless TEST_DATABASE_URL is set. They insert rows, so point it to a
-disposable database (see notes.txt).
+RESPONSABILIDAD (tests de integración)
+Verificar de punta a punta persistencia, códigos HTTP, concurrencia y
+Correlation-ID. Se omiten si falta TEST_DATABASE_URL. Insertan filas: apuntar a
+una base descartable.
+
+POO / SOLID
+- D: cada test arma la app con create_app(Settings(...)) y su propia base.
+- Polimorfismo: Capture hereda de logging.Handler y sobrescribe emit().
+
+EN LA ENTREVISTA (evidencia del bloqueo, con 25 requests concurrentes)
+- Sin FOR UPDATE: los 25 débitos de 10 sobre saldo 100 respondieron 200 (debían
+  ser 10) y, tras 25 créditos de 1.00, el saldo fue 2.00 en vez de 25.00.
+- Con FOR UPDATE: 10 débitos OK + 15 con 409 y saldo 0.00; créditos = 25.00.
+
+CÓMO CORRERLOS
+Usan una base aparte. Desde la raíz, con compose levantado, crearla una sola vez:
+    docker compose exec ledger-db createdb -U ledger ledger_test
+Luego, desde services/ledger-service:
+    export DATABASE_URL=postgresql+asyncpg://ledger:ledger_dev_password@127.0.0.1:5433/ledger_test
+    uv run alembic upgrade head
+    TEST_DATABASE_URL=$DATABASE_URL uv run pytest
 """
 
 import asyncio
@@ -22,6 +41,8 @@ DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="TEST_DATABASE_URL not set")
 
 
+# ASGITransport llama a la app en memoria, sin abrir un servidor HTTP. No ejecuta el
+# lifespan, por eso el engine se cierra aquí a mano.
 @pytest.fixture
 async def client() -> AsyncIterator[AsyncClient]:
     assert DATABASE_URL
@@ -58,6 +79,7 @@ async def test_health(client: AsyncClient) -> None:
     assert response.json() == {"status": "ok", "database": "up"}
 
 
+# El puerto 1 no tiene un PostgreSQL: simula una base caída.
 async def test_health_reports_unreachable_database() -> None:
     app = create_app(Settings(database_url="postgresql+asyncpg://x:x@127.0.0.1:1/x"))
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
@@ -105,11 +127,11 @@ async def test_insufficient_funds_is_409_and_balance_is_kept(client: AsyncClient
     [
         ("0", "USD"),
         ("-1.00", "USD"),
-        ("1.001", "USD"),  # would be silently rounded by NUMERIC(18, 2)
+        ("1.001", "USD"),  # NUMERIC(18, 2) lo redondearía en silencio
         ("10000000000000000", "USD"),
         ("NaN", "USD"),
-        (1.5, "USD"),  # JSON float
-        ("1.00", "EUR"),  # currency mismatch
+        (1.5, "USD"),  # float en JSON
+        ("1.00", "EUR"),  # moneda distinta
         ("1.00", "usd"),
     ],
 )
@@ -135,7 +157,8 @@ async def test_raw_nan_literal_is_422(client: AsyncClient) -> None:
 
 
 async def test_concurrent_debits_never_overdraw(client: AsyncClient) -> None:
-    """Without SELECT ... FOR UPDATE, concurrent debits read the same balance."""
+    """Sin SELECT ... FOR UPDATE, los débitos concurrentes leen el mismo saldo."""
+    # asyncio.gather lanza los 25 requests a la vez; cada uno usa su propia sesión.
     account_id = await create_account(client)
     await operate(client, account_id, "credit", "100.00")
 

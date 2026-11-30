@@ -1,4 +1,29 @@
-# Local development only: the default credentials are not meant for production.
+# Entorno de desarrollo local (entorno: orquestación).
+# Solo para desarrollo: las credenciales por defecto no sirven para producción.
+#
+# ARQUITECTURA GENERAL (monorepo)
+# - ledger-service: core contable. PostgreSQL (ACID estricto). [implementado]
+# - payments-service: orquestador de transferencias. PostgreSQL + Redis
+#   (idempotencia y broker). [pendiente]
+# - audit-worker: consumidor asíncrono Celery + MongoDB (persistencia políglota)
+#   + LocalStack S3. [pendiente]
+# - qa-suite: control de calidad (Pytest, JSON Schema, Playwright). [pendiente]
+#
+# HOJA DE RUTA
+# - Hecho en ledger-service: POO y SOLID (mapa en src/api/main.py),
+#   X-Correlation-ID y migraciones con Alembic.
+# - Pendiente: entidad Transfer (payments-service), Idempotency-Key en Redis y
+#   autenticación JWT.
+#
+# POO/SOLID: no aplica POO. S: un contenedor por responsabilidad (base y API).
+# Entrevista: "cada servicio es dueño de su base; el entorno se levanta igual en
+# cualquier máquina".
+#
+# COMANDOS (desde la raíz)
+#   docker compose up -d --build      (API en http://127.0.0.1:8000/docs)
+#   docker compose logs -f ledger-service
+#   docker compose down               (con -v además BORRA los datos)
+
 services:
   ledger-db:
     image: postgres:16-alpine
@@ -7,12 +32,12 @@ services:
       POSTGRES_PASSWORD: ${LEDGER_DB_PASSWORD:-ledger_dev_password}
       POSTGRES_DB: ledger
     ports:
-      - "127.0.0.1:5433:5432" # host access for tests and Alembic autogenerate
+      - "127.0.0.1:5433:5432" # acceso desde el host para tests y autogenerate
     volumes:
       - ledger-db-data:/var/lib/postgresql/data
     healthcheck:
-      # -h forces TCP: the temporary server used during initialization only
-      # listens on the Unix socket and must not count as healthy.
+      # -h fuerza TCP: el servidor temporal de la inicialización solo escucha en
+      # el socket Unix y no debe contar como disponible.
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "ledger", "-d", "ledger"]
       interval: 5s
       timeout: 3s
@@ -24,8 +49,8 @@ services:
       DATABASE_URL: postgresql+asyncpg://ledger:${LEDGER_DB_PASSWORD:-ledger_dev_password}@ledger-db:5432/ledger
       SERVICE_NAME: ledger-service
       LOG_LEVEL: INFO
-    # Migrate, then exec so uvicorn is PID 1 and receives stop signals.
-    # Fine for a single replica; with several, run migrations as a separate job.
+    # Primero migra y luego usa exec: uvicorn queda como PID 1 y recibe las señales
+    # de parada. Sirve con una réplica; con varias conviene migrar en un job aparte.
     command:
       - sh
       - -c
@@ -34,7 +59,10 @@ services:
         exec uvicorn --factory src.api.main:create_app
         --host 0.0.0.0 --port 8000 --no-access-log
     ports:
+      # Los puertos se publican solo en 127.0.0.1 (no quedan expuestos a la red).
       - "127.0.0.1:8000:8000"
+    # service_healthy: espera a que Postgres acepte conexiones, no solo a que el
+    # contenedor exista.
     depends_on:
       ledger-db:
         condition: service_healthy
@@ -48,5 +76,6 @@ services:
       timeout: 5s
       retries: 5
 
+# Volumen con nombre: los datos sobreviven a docker compose down (sin -v).
 volumes:
   ledger-db-data:

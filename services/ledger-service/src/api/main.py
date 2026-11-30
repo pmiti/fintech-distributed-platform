@@ -1,6 +1,28 @@
-"""Composition root: builds the FastAPI app and wires its dependencies.
+"""Composition root: construye la app FastAPI y conecta sus dependencias.
 
-Run with: uvicorn --factory src.api.main:create_app
+Se ejecuta con: uvicorn --factory src.api.main:create_app
+
+RESPONSABILIDAD (capa: api)
+Crear las implementaciones concretas y conectarlas.
+
+POO / SOLID (mapa del servicio, con ejemplos)
+- S: capas separadas: router (routes.py), servicio (use_cases.py) y repositorio.
+- O: las reglas de validación y el mapeo de errores se extienden en un solo lugar.
+- L: los repositorios son intercambiables para AccountService.
+- I: protocolos pequeños (AccountReader, AccountWriter).
+- D: inyección de dependencias; aquí se decide que el repositorio es PostgreSQL.
+  Es el único módulo que conecta las implementaciones concretas.
+- Factory: create_app() permite que importar el módulo no exija variables de
+  entorno y que cada test cree su app con su propia configuración.
+
+FLUJO DE UN REQUEST
+middleware (Correlation-ID) -> router (valida con Pydantic) -> provide_session
+abre la transacción -> AccountService -> PostgresAccountRepository -> COMMIT ->
+respuesta.
+
+EN LA ENTREVISTA
+"No uso un framework de DI aparte: me alcanza con Depends de FastAPI y closures
+dentro de la factory".
 """
 
 from collections.abc import AsyncIterator
@@ -31,21 +53,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     session_factory = create_session_factory(engine)
 
     async def provide_session() -> AsyncIterator[AsyncSession]:
-        """One transaction per request: commit on success, rollback on error."""
+        """Una transacción por request: COMMIT si va bien, ROLLBACK si hay excepción.
+
+        begin() controla la transacción; mientras sigue abierta, se mantiene el
+        bloqueo de fila.
+        """
         async with session_factory.begin() as session:
             yield session
 
     def provide_account_service(
-        # scope="function" commits BEFORE the response is sent, so a client
-        # never receives a success for a transaction that then fails.
+        # scope="function" hace COMMIT ANTES de enviar la respuesta. Con el scope
+        # por defecto ("request"), el cliente podría recibir 200 y el commit
+        # fallar después.
         session: Annotated[AsyncSession, Depends(provide_session, scope="function")],
     ) -> AccountService:
+        # La misma instancia cumple ambos contratos y comparte la sesión (transacción).
         repository = PostgresAccountRepository(session)
         return AccountService(reader=repository, writer=repository)
 
     async def check_database() -> bool:
         return await is_database_available(engine, settings.health_check_timeout_seconds)
 
+    # lifespan: lo anterior a yield sería el arranque; lo posterior cierra el pool al
+    # apagar.
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
@@ -53,6 +83,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title=settings.service_name, lifespan=lifespan)
     app.state.engine = engine
+    # Se ensamblan middleware, manejadores de error y rutas.
     app.add_middleware(CorrelationIdMiddleware)
     register_exception_handlers(app)
     app.include_router(create_router(provide_account_service, check_database))

@@ -1,4 +1,18 @@
-"""Structured JSON logging with request correlation."""
+"""Logs JSON estructurados y correlacionados por request.
+
+RESPONSABILIDAD (capa: infrastructure)
+Formatear cada evento como una línea JSON con su correlation_id.
+
+POO / SOLID
+- Herencia y polimorfismo: JsonFormatter extiende logging.Formatter y sobrescribe
+  format(); logging lo usa como cualquier otro formatter (L).
+- S: solo formato y configuración de logs.
+- O: se cambia la salida con un formatter, sin tocar las llamadas a logger.
+
+EN LA ENTREVISTA
+"Una línea JSON por evento permite filtrar por campo (correlation_id,
+status_code) en herramientas de observabilidad".
+"""
 
 import json
 import logging
@@ -6,10 +20,13 @@ import sys
 from contextvars import ContextVar
 from datetime import UTC, datetime
 
-# One value per asyncio task, so concurrent requests never see each other's ID.
+# ContextVar: cada tarea asyncio ve su propio valor, así los requests concurrentes
+# no se mezclan. Una global sería un bug y threading.local no sirve, porque muchas
+# tareas comparten el mismo hilo.
 correlation_id_var: ContextVar[str | None] = ContextVar("correlation_id", default=None)
 
-# Optional fields callers may attach through logger.info(..., extra={...}).
+# Campos opcionales de logger.info(..., extra={...}). Es una lista permitida: solo
+# estos se copian al JSON.
 _EXTRA_FIELDS = ("method", "path", "status_code", "duration_ms")
 
 
@@ -25,6 +42,7 @@ class JsonFormatter(logging.Formatter):
             "service": self._service_name,
             "logger": record.name,
             "message": record.getMessage(),
+            # Se lee del contexto: quien escribe un log no necesita pasar el ID.
             "correlation_id": correlation_id_var.get(),
         }
         payload.update(
@@ -41,7 +59,7 @@ def configure_logging(service_name: str, level: str) -> None:
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(level)
-    # Route uvicorn's own logs through the JSON handler too.
+    # Los logs propios de uvicorn también salen por el handler JSON.
     for name in ("uvicorn", "uvicorn.error"):
         uvicorn_logger = logging.getLogger(name)
         uvicorn_logger.handlers = []

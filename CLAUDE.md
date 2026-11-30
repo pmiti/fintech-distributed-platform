@@ -9,5 +9,20 @@
 ## Architecture & Design Principles
 - Clean separation of concerns per service: `domain/` (pure Python entities & business rules, zero framework imports), `application/` (use cases), `infrastructure/` (DB repositories, Redis, S3), `api/` (FastAPI routers & schemas).
 - Apply SOLID principles pragmatically: use `typing.Protocol` or `ABC` for repository and publisher interfaces (Dependency Inversion & Interface Segregation).
-- Use `@dataclass(frozen=True)` for Value Objects (e.g., `Money`) and encapsulated domain entities (`Account`).
+- Use `@dataclass(frozen=True)` for Value Objects (e.g., `Money`). Domain entities (e.g., `Account`) have identity and mutable state: encapsulate it (private attributes, read-only properties) and change it only through business methods.
 - Keep files modular, concise, and easy to read. Never over-engineer.
+
+## Didactic Documentation (mandatory for every file)
+Study notes live inside each file, not in separate notes files. Every new file MUST include, and every change to an existing file MUST keep up to date:
+1. **Header** (module docstring, or leading comment) in Spanish covering:
+   - Its responsibility in the architecture, naming the layer: `domain`, `application`, `infrastructure`, `api`, tests or environment.
+   - The OOP/SOLID principles it applies, with concrete examples from that same file. If none apply, say so; never force one.
+   - How to defend the decision in a technical interview.
+2. **Brief Spanish comments** on key blocks explaining *why* (e.g., `Decimal` vs `float`, frozen dataclasses, structural `Protocol`, `SELECT ... FOR UPDATE`, `X-Correlation-ID` propagation).
+
+Rules:
+- Docstrings and comments are in Spanish. Class, function and variable names, logs, error messages and API strings stay 100% in English.
+- Be accurate: describe what the code actually does, including limitations and pending work.
+- FastAPI publishes docstrings of route handlers and Pydantic models in OpenAPI: use `#` comments for their Spanish notes.
+- In `.gitignore`/`.dockerignore` put comments on their own lines; never put comments inside YAML block scalars (`>-`).
+- Exempt: generated files (e.g., `uv.lock`), formats without comments (e.g., JSON) and this `CLAUDE.md`. Alembic revisions must fill in the sections provided by `script.py.mako`.

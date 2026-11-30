@@ -1,7 +1,14 @@
+# Metadatos y dependencias del servicio (entorno).
+# Responsabilidad: declarar la versión de Python, las dependencias y pytest.
+# POO/SOLID: no aplica POO. Cada servicio declara sus propias dependencias.
+# Entrevista: "uv.lock fija las versiones exactas, para builds reproducibles".
+# uv.lock lo genera uv y no se comenta ni edita a mano.
+
 [project]
 name = "ledger-service"
 version = "0.1.0"
 description = "Ledger service: accounts and balances"
+# Se limita a Python 3.12, la misma versión de la imagen Docker.
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.1",
@@ -12,6 +19,7 @@ dependencies = [
     "uvicorn[standard]>=0.54.0",
 ]
 
+# Dependencias de desarrollo: la imagen de producción las excluye (--no-dev).
 [dependency-groups]
 dev = [
     "httpx>=0.29.0",
@@ -20,7 +28,9 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
+# Permite importar "src..." en los tests sin instalar el proyecto.
 pythonpath = ["."]
 testpaths = ["tests"]
+# auto: los tests async se ejecutan sin marcarlos uno por uno.
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

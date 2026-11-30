@@ -1,20 +1,42 @@
-"""Repository contracts (structural typing, segregated by responsibility)."""
+"""Contratos de repositorio (tipado estructural, segregados por responsabilidad).
+
+RESPONSABILIDAD (capa: domain)
+Definir QUÉ necesita el negocio de la persistencia, sin decir CÓMO se implementa.
+
+POO / SOLID
+- I: AccountReader y AccountWriter están separados; un consumidor de solo lectura
+  no depende de save(). AccountRepository compone ambos.
+- D: el dominio define el contrato y la infraestructura se adapta a él
+  (PostgresAccountRepository e InMemoryAccountRepository).
+- typing.Protocol (polimorfismo sin herencia): una clase cumple el protocolo si
+  tiene métodos con firmas compatibles, sin declararlo ni heredar de él.
+
+EN LA ENTREVISTA
+"Protocol es duck typing verificable por un type checker (mypy, pyright). En
+ejecución Python no comprueba nada. Con ABC exigiría herencia explícita y fallaría
+al instanciar una clase incompleta; elegí Protocol para que los adaptadores no
+dependan de una clase base".
+Precisión: este proyecto todavía no tiene un type checker entre sus dependencias.
+"""
 
 from typing import Protocol
 
 from src.domain.entities import Account
 
 
+# async desde el contrato: encaja con SQLAlchemy async sin tener que romperlo.
 class AccountReader(Protocol):
     async def get_by_id(
         self, account_id: str, for_update: bool = False
     ) -> Account | None:
-        """Return the account, or None if it does not exist.
+        """Devuelve la cuenta, o None si no existe.
 
-        Pass for_update=True when the account is going to be modified: the
-        implementation must then block concurrent writers until the current
-        unit of work ends.
+        Se pasa for_update=True cuando la cuenta se va a modificar: la
+        implementación debe bloquear a otros escritores hasta que termine la
+        unidad de trabajo actual. El caso de uso pide el bloqueo; la
+        infraestructura decide cómo hacerlo.
         """
+        # "..." es el cuerpo vacío habitual en un Protocol: solo importa la firma.
         ...
 
 
@@ -23,4 +45,7 @@ class AccountWriter(Protocol):
 
 
 class AccountRepository(AccountReader, AccountWriter, Protocol):
-    """Full read/write contract."""
+    """Contrato completo de lectura y escritura.
+
+    Hay que volver a incluir Protocol en las bases; si no, sería una clase normal.
+    """

@@ -1,3 +1,24 @@
+"""Tests unitarios de AccountService y Money.
+
+RESPONSABILIDAD (tests unitarios de dominio y aplicación)
+Cubren: operaciones válidas; montos cero, negativos o float; monedas distintas o
+mal formadas; fondos insuficientes (saldo intacto); cuenta inactiva; cuenta
+inexistente e inmutabilidad.
+
+POO / SOLID
+- L y D: el servicio real funciona con InMemoryAccountRepository, inyectado en
+  lugar del repositorio de PostgreSQL.
+- Las fixtures se anotan con el protocolo AccountRepository, no con la clase.
+
+EN LA ENTREVISTA
+"Son tests de comportamiento contra el servicio real con un fake, sin mocks
+frágiles atados a qué métodos se llaman. No prueban concurrencia ni detectan un
+save() olvidado en credit/debit; eso lo cubren los tests de integración".
+
+CÓMO CORRERLOS (desde services/ledger-service)
+    uv run pytest      (los de integración se omiten sin TEST_DATABASE_URL)
+"""
+
 from decimal import Decimal
 
 import pytest
@@ -15,10 +36,12 @@ from src.domain.value_objects import Money
 from src.infrastructure.in_memory_repository import InMemoryAccountRepository
 
 
+# Helper: Decimal se construye desde str; Decimal(0.1) heredaría el error del float.
 def usd(value: str) -> Money:
     return Money(Decimal(value), "USD")
 
 
+# Cada test recibe un repositorio nuevo: no hay estado compartido entre tests.
 @pytest.fixture
 def repo() -> AccountRepository:
     return InMemoryAccountRepository()
@@ -29,7 +52,7 @@ def service(repo: AccountRepository) -> AccountService:
     return AccountService(reader=repo, writer=repo)
 
 
-# --- Valid operations -------------------------------------------------------
+# --- Operaciones válidas ----------------------------------------------------
 async def test_create_account_starts_empty_and_active(service: AccountService) -> None:
     account = await service.create_account("USD")
     assert account.balance == Money.zero("USD")
@@ -55,6 +78,7 @@ async def test_debit_full_balance(service: AccountService) -> None:
     assert (await service.debit_account(account.id, usd("10"))).balance.is_zero()
 
 
+# Con float, 0.1 + 0.2 no es igual a 0.3; con Decimal sí.
 async def test_decimal_precision_is_exact(service: AccountService) -> None:
     account = await service.create_account("USD")
     await service.credit_account(account.id, usd("0.1"))
@@ -62,7 +86,7 @@ async def test_decimal_precision_is_exact(service: AccountService) -> None:
     assert (await service.get_account(account.id)).balance == usd("0.3")
 
 
-# --- Invalid amounts --------------------------------------------------------
+# --- Montos inválidos --------------------------------------------------------
 def test_money_rejects_negative() -> None:
     with pytest.raises(InvalidAmountError):
         usd("-1")
@@ -79,6 +103,7 @@ def test_money_rejects_invalid_currency(code: str) -> None:
         Money(Decimal("1"), code)
 
 
+# parametrize ejecuta el mismo caso para crédito y débito sin duplicar código.
 @pytest.mark.parametrize("op", ["credit_account", "debit_account"])
 async def test_zero_amount_rejected(service: AccountService, op: str) -> None:
     account = await service.create_account("USD")
@@ -86,7 +111,7 @@ async def test_zero_amount_rejected(service: AccountService, op: str) -> None:
         await getattr(service, op)(account.id, usd("0"))
 
 
-# --- Currency mismatch ------------------------------------------------------
+# --- Monedas distintas -----------------------------------------------------
 @pytest.mark.parametrize("op", ["credit_account", "debit_account"])
 async def test_currency_mismatch(service: AccountService, op: str) -> None:
     account = await service.create_account("USD")
@@ -95,7 +120,7 @@ async def test_currency_mismatch(service: AccountService, op: str) -> None:
         await getattr(service, op)(account.id, Money(Decimal("5"), "EUR"))
 
 
-# --- Insufficient funds -----------------------------------------------------
+# --- Fondos insuficientes --------------------------------------------------
 async def test_insufficient_funds_leaves_balance_untouched(service: AccountService) -> None:
     account = await service.create_account("USD")
     await service.credit_account(account.id, usd("10"))
@@ -104,7 +129,7 @@ async def test_insufficient_funds_leaves_balance_untouched(service: AccountServi
     assert (await service.get_account(account.id)).balance == usd("10")
 
 
-# --- Inactive accounts ------------------------------------------------------
+# --- Cuentas inactivas ------------------------------------------------------
 @pytest.mark.parametrize("op", ["credit_account", "debit_account"])
 async def test_inactive_account_rejects_operations(
     service: AccountService, repo: AccountRepository, op: str
@@ -116,7 +141,7 @@ async def test_inactive_account_rejects_operations(
         await getattr(service, op)(account.id, usd("1"))
 
 
-# --- Not found / immutability ----------------------------------------------
+# --- No encontrada / inmutable -------------------------------------------
 async def test_unknown_account_raises(service: AccountService) -> None:
     with pytest.raises(AccountNotFoundError):
         await service.get_account("missing")

@@ -1,4 +1,23 @@
-"""Immutable value objects."""
+"""Value Objects inmutables (Money).
+
+RESPONSABILIDAD (capa: domain)
+Representar un monto con su moneda y garantizar que sea válido.
+
+POO / SOLID
+- Value Object: igualdad por valor (dos Money con igual monto y moneda son iguales)
+  e inmutabilidad con @dataclass(frozen=True).
+- Encapsulamiento: la validación vive en __post_init__ y la aritmética en add() y
+  subtract().
+- S: Money solo se ocupa de la aritmética y de las reglas de monto y moneda.
+
+EN LA ENTREVISTA
+"Make illegal states unrepresentable: la validación del constructor impide crear
+un Money negativo, no finito o con un código mal formado, así que el resto del
+código no vuelve a comprobarlo. Las operaciones devuelven un Money nuevo, lo que
+evita efectos colaterales por referencias compartidas".
+Precisión: del código de moneda se valida el formato (3 mayúsculas), no que exista
+en la lista ISO 4217.
+"""
 
 import re
 from dataclasses import dataclass
@@ -9,16 +28,20 @@ from src.domain.exceptions import CurrencyMismatchError, InvalidAmountError
 _CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
 
 
+# frozen=True: reasignar un atributo lanza FrozenInstanceError (subclase de
+# AttributeError). Además genera __eq__ y __hash__ basados en los valores.
 @dataclass(frozen=True)
 class Money:
-    """A non-negative monetary amount in a given ISO-4217-style currency.
+    """Monto no negativo en una moneda con código estilo ISO 4217.
 
-    Uses Decimal exclusively: floats are rejected to avoid rounding errors.
+    Usa solo Decimal: en float, 0.1 + 0.2 != 0.3, y en dinero eso es un bug grave.
     """
 
     amount: Decimal
     currency: str
 
+    # Se ejecuta justo después del __init__ generado por la dataclass. is_finite()
+    # descarta NaN e Infinity, que son valores Decimal válidos pero no son dinero.
     def __post_init__(self) -> None:
         if not isinstance(self.amount, Decimal) or not self.amount.is_finite():
             raise InvalidAmountError("Amount must be a finite Decimal")
@@ -34,6 +57,7 @@ class Money:
     def is_zero(self) -> bool:
         return self.amount == 0
 
+    # Un único lugar para la regla de moneda; add, subtract y >= la reutilizan.
     def _ensure_same_currency(self, other: "Money") -> None:
         if self.currency != other.currency:
             raise CurrencyMismatchError(
@@ -42,13 +66,16 @@ class Money:
 
     def add(self, other: "Money") -> "Money":
         self._ensure_same_currency(other)
+        # Devuelve una instancia nueva (no muta) y la vuelve a validar al construirla.
         return Money(self.amount + other.amount, self.currency)
 
     def subtract(self, other: "Money") -> "Money":
-        """Return self - other; raises InvalidAmountError if the result is negative."""
+        """Devuelve self - other; lanza InvalidAmountError si el resultado es negativo."""
         self._ensure_same_currency(other)
         return Money(self.amount - other.amount, self.currency)
 
+    # Sobrecarga de >=: permite escribir balance >= amount sin comparar por error
+    # montos de monedas distintas.
     def __ge__(self, other: "Money") -> bool:
         self._ensure_same_currency(other)
         return self.amount >= other.amount

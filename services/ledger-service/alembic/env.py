@@ -1,4 +1,22 @@
-"""Alembic environment (async). The database URL comes from the app settings."""
+"""Entorno de Alembic (async). La URL de la base sale de la configuración de la app.
+
+RESPONSABILIDAD (entorno: migraciones)
+Conectar Alembic con los modelos y la base. Alembic es el control de versiones del
+esquema: cada revisión tiene upgrade()/downgrade() y la tabla alembic_version
+guarda cuál está aplicada.
+
+POO / SOLID
+- S: solo configura y ejecuta migraciones.
+- D: reutiliza get_settings(); no hay credenciales en alembic.ini.
+
+EN LA ENTREVISTA
+"--autogenerate compara Base.metadata con la base real y propone la migración;
+siempre la reviso a mano, porque un rename aparece como drop + add y se perderían
+datos. 'alembic check' avisa si cambiaron los modelos y falta una migración".
+
+NUEVA MIGRACIÓN (con DATABASE_URL apuntando a una base al día)
+    uv run alembic revision --autogenerate -m "description"
+"""
 
 import asyncio
 from logging.config import fileConfig
@@ -16,11 +34,12 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
+# El esquema "deseado" contra el que compara autogenerate.
 target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
-    """Emit SQL to stdout without connecting (alembic upgrade head --sql)."""
+    """Modo offline: emite el SQL sin conectar (alembic upgrade head --sql)."""
     context.configure(
         url=get_settings().database_url,
         target_metadata=target_metadata,
@@ -38,9 +57,10 @@ def do_run_migrations(connection: Connection) -> None:
 
 
 async def run_migrations_online() -> None:
+    # NullPool: es un proceso de corta vida y no necesita pool.
     engine = create_async_engine(get_settings().database_url, poolclass=pool.NullPool)
     async with engine.connect() as connection:
-        # Alembic's API is synchronous; run_sync bridges it to the async engine.
+        # La API de Alembic es síncrona; run_sync la conecta con el engine async.
         await connection.run_sync(do_run_migrations)
     await engine.dispose()
 
