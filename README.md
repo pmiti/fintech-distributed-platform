@@ -1,0 +1,97 @@
+<!--
+Guía general del monorepo (entorno: documentación).
+
+RESPONSABILIDAD
+Puerta de entrada al repositorio: qué servicios hay, cómo ejecutar el sistema y cómo
+preparar el entorno de desarrollo. Lo específico de cada servicio (variables, tests,
+endpoints) vive en el README de ese servicio; acá solo se enlaza.
+
+POO/SOLID: no aplica.
+
+LIMITACIONES
+- Hoy solo existe ledger-service; el resto de los servicios figura como pendiente.
+- No hay `.env.example`: docker-compose.yml trae valores por defecto de desarrollo.
+- "Ejecutar el sistema" cubre solo lo implementado (API del ledger con su base).
+
+Entrevista: "lo común (clonar, infraestructura, convenciones) se documenta una vez en
+la raíz; lo propio de cada servicio, junto a su código, para que no se desactualicen
+N copias".
+-->
+
+# fintech-distributed-platform
+
+Plataforma fintech distribuida (monorepo). Cada servicio es dueño de su base de datos.
+
+## Servicios
+
+| Servicio | Responsabilidad | Estado | Documentación |
+|---|---|---|---|
+| `ledger-service` | Core contable (cuentas y saldos). PostgreSQL | Implementado | [README](services/ledger-service/README.md) |
+| `payments-service` | Orquestador de transferencias. PostgreSQL + Redis | Pendiente | — |
+| `audit-worker` | Auditoría asíncrona. Celery + MongoDB + S3 (LocalStack) | Pendiente | — |
+| `qa-suite` | Control de calidad (Pytest, JSON Schema, Playwright) | Pendiente | — |
+
+La arquitectura interna de cada servicio (`domain/`, `application/`, `infrastructure/`,
+`api/`) se explica en el encabezado de cada archivo y en `docker-compose.yml`.
+
+## Ejecutar el sistema (sin entorno de desarrollo)
+
+Solo necesitás [Docker](https://docs.docker.com/get-docker/) con Docker Compose.
+
+```bash
+git clone <URL-del-repositorio>
+cd fintech-distributed-platform
+docker compose up -d --build
+```
+
+Cuando termine (la primera vez tarda por la construcción de la imagen):
+
+- Documentación interactiva de la API: <http://127.0.0.1:8000/docs>
+- Estado del servicio: <http://127.0.0.1:8000/health>
+
+Los puertos se publican solo en `127.0.0.1`: no quedan expuestos a la red.
+
+```bash
+docker compose logs -f ledger-service   # ver logs
+docker compose down                     # detener (los datos se conservan)
+docker compose down -v                  # detener y BORRAR los datos
+```
+
+Las credenciales por defecto son solo para desarrollo. Para cambiar la contraseña de
+la base, definí `LEDGER_DB_PASSWORD` antes de levantar (en tu shell o en un `.env` en
+la raíz).
+
+## Preparar el entorno de desarrollo
+
+Requisitos:
+
+- Python 3.12 (el repo fija la versión en `.python-version`)
+- [`uv`](https://docs.astral.sh/uv/) para dependencias y entornos virtuales
+- Docker con Docker Compose
+- GNU make (en Ubuntu/WSL: `sudo apt install make`)
+
+Pasos:
+
+```bash
+git clone <URL-del-repositorio>
+cd fintech-distributed-platform
+
+# Infraestructura compartida: por ahora solo la base del ledger.
+docker compose up -d ledger-db
+
+# Dependencias del servicio en el que vas a trabajar.
+cd services/ledger-service
+uv sync
+```
+
+Desde ahí seguí con el [README del ledger-service](services/ledger-service/README.md):
+cómo correr los tests (`make test-unit`, `make test-all`) y cómo preparar la base
+descartable `ledger_test`.
+
+En WSL, si Docker da "permission denied" sobre el socket, iniciá Docker Desktop y
+ejecutá los comandos con `sg docker -c "<comando>"`.
+
+## Convenciones
+
+Las reglas del proyecto (stack, arquitectura por capas, documentación didáctica en
+español dentro de cada archivo) están en [`CLAUDE.md`](CLAUDE.md).

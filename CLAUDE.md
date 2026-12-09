@@ -6,6 +6,13 @@
 - Celery + Redis for async background workers; MongoDB (Motor/PyMongo) for audit logs.
 - Strict type hints across all modules.
 
+## Running Tests
+Run from `services/ledger-service/` (shortcuts defined in its `Makefile`, details in its `README.md`):
+- `uv run pytest`: unit tests only; integration tests are skipped when `TEST_DATABASE_URL` is not set.
+- `make test-unit`: unit tests only (`tests/unit`).
+- `make test-all`: full suite (unit + integration) with `TEST_DATABASE_URL` pointing to the disposable `ledger_test` database on `127.0.0.1:5433`. Requires Postgres up (`docker compose up -d ledger-db`), the `ledger_test` database created and migrated (`alembic upgrade head`); `make` does not do this.
+- Integration tests insert rows: never point `TEST_DATABASE_URL` at the `ledger` database.
+
 ## Architecture & Design Principles
 - Clean separation of concerns per service: `domain/` (pure Python entities & business rules, zero framework imports), `application/` (use cases), `infrastructure/` (DB repositories, Redis, S3), `api/` (FastAPI routers & schemas).
 - Apply SOLID principles pragmatically: use `typing.Protocol` or `ABC` for repository and publisher interfaces (Dependency Inversion & Interface Segregation).
