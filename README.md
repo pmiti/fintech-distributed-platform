@@ -34,6 +34,15 @@ Plataforma fintech distribuida (monorepo). Cada servicio es dueño de su base de
 La arquitectura interna de cada servicio (`domain/`, `application/`, `infrastructure/`,
 `api/`) se explica en el encabezado de cada archivo y en `docker-compose.yml`.
 
+## Plataformas
+
+- **Usuarios (solo ejecutar):** Windows o WSL2. En Windows con Docker Desktop puede
+  ir más lento que dentro de WSL2.
+- **Desarrolladores:** WSL2 (Ubuntu). Es el único entorno probado: el `Makefile` y
+  los comandos de este README son bash y no funcionan en PowerShell. Windows nativo
+  no está soportado para desarrollar.
+- macOS no está probado ni soportado por ahora.
+
 ## Ejecutar el sistema (sin entorno de desarrollo)
 
 Solo necesitás [Docker](https://docs.docker.com/get-docker/) con Docker Compose.
@@ -63,10 +72,14 @@ la raíz).
 
 ## Preparar el entorno de desarrollo
 
+Trabajá dentro de WSL2 (Ubuntu): cloná el repo en el sistema de archivos de WSL
+(por ejemplo `~/proyectos`), no en `/mnt/c`, que es mucho más lento.
+
 Requisitos:
 
-- Python 3.12 (el repo fija la versión en `.python-version`)
-- [`uv`](https://docs.astral.sh/uv/) para dependencias y entornos virtuales
+- [`uv`](https://docs.astral.sh/uv/) para dependencias y entornos virtuales. No hace
+  falta instalar Python a mano: el repo fija la versión (3.12) en `.python-version` y
+  `uv` la descarga si no la encuentra.
 - Docker con Docker Compose
 - GNU make (en Ubuntu/WSL: `sudo apt install make`)
 
