@@ -2,13 +2,13 @@
 Guía de uso del ledger-service (entorno: documentación).
 
 RESPONSABILIDAD
-Explicar cómo correr los tests del servicio. No describe la arquitectura completa:
+Explicar cómo correr los tests y el chequeo de tipos del servicio. No describe la arquitectura completa:
 eso vive en los encabezados de cada archivo y en docker-compose.yml.
 
 POO/SOLID: no aplica.
 
 LIMITACIONES
-Solo cubre tests. Faltan secciones de configuración y despliegue.
+Solo cubre tests y chequeo de tipos. Faltan secciones de configuración y despliegue.
 
 Entrevista: "cada servicio documenta cómo se prueba y qué infraestructura necesita".
 -->
@@ -24,6 +24,7 @@ Servicio contable (cuentas y saldos). FastAPI + SQLAlchemy async + PostgreSQL.
 | `uv run pytest` | Unitarios. Los de integración se omiten si falta `TEST_DATABASE_URL` | No |
 | `make test-unit` | Solo `tests/unit` | No |
 | `make test-all` | Unitarios + integración (`pytest -v` con `TEST_DATABASE_URL` ya definida) | Sí |
+| `make typecheck` | `mypy --strict` sobre `src` y `tests` (config en `pyproject.toml`) | No |
 
 Ejecutá estos comandos desde `services/ledger-service/`. `make test-all` equivale a:
 

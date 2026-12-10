@@ -1,12 +1,13 @@
 """Value Objects inmutables (Money).
 
 RESPONSABILIDAD (capa: domain)
-Representar un monto con su moneda y garantizar que sea válido.
+Representar un monto con su moneda y garantizar que sea válido, incluidos sus
+límites: como máximo AMOUNT_SCALE decimales y un valor menor que MAX_AMOUNT.
 
 POO / SOLID
 - Value Object: igualdad por valor (dos Money con igual monto y moneda son iguales)
   e inmutabilidad con @dataclass(frozen=True).
-- Encapsulamiento: la validación vive en __post_init__ y la aritmética en add() y
+- Encapsulamiento: la validación (signo, tope, escala, moneda) vive en __post_init__ y la aritmética en add() y
   subtract().
 - S: Money solo se ocupa de la aritmética y de las reglas de monto y moneda.
 
@@ -16,7 +17,10 @@ un Money negativo, no finito o con un código mal formado, así que el resto del
 código no vuelve a comprobarlo. Las operaciones devuelven un Money nuevo, lo que
 evita efectos colaterales por referencias compartidas".
 Precisión: del código de moneda se valida el formato (3 mayúsculas), no que exista
-en la lista ISO 4217.
+en la lista ISO 4217. La escala de 2 decimales es la misma para todas las monedas
+(no contempla monedas sin decimales como JPY ni con 3 como KWD).
+"Los límites del monto son regla de negocio, no de la base: por eso viven aquí y
+la columna NUMERIC(18, 2) se deriva de estas constantes, no al revés".
 """
 
 import re
@@ -26,6 +30,13 @@ from decimal import Decimal
 from src.domain.exceptions import CurrencyMismatchError, InvalidAmountError
 
 _CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
+
+# Límites del dinero, en un único lugar. models.py (columna NUMERIC) y schemas.py
+# (validación del body) los importan para no repetir los números.
+AMOUNT_PRECISION = 18  # dígitos totales
+AMOUNT_SCALE = 2  # decimales; la mínima unidad es 0.01
+MAX_AMOUNT = Decimal(1).scaleb(AMOUNT_PRECISION - AMOUNT_SCALE)  # 10^16, excluido
+_SMALLEST_UNIT = Decimal(1).scaleb(-AMOUNT_SCALE)
 
 
 # frozen=True: reasignar un atributo lanza FrozenInstanceError (subclase de
@@ -47,6 +58,16 @@ class Money:
             raise InvalidAmountError("Amount must be a finite Decimal")
         if self.amount < 0:
             raise InvalidAmountError("Amount cannot be negative")
+        # Tope antes que escala: con el valor acotado, quantize() no puede desbordar
+        # la precisión del contexto Decimal. Rechazar (y no redondear) evita perder
+        # centavos en silencio. Como add() construye un Money nuevo, un crédito que
+        # superaría el tope falla ANTES de cambiar el saldo de la cuenta.
+        if self.amount >= MAX_AMOUNT:
+            raise InvalidAmountError("Amount exceeds the maximum supported value")
+        if self.amount != self.amount.quantize(_SMALLEST_UNIT):
+            raise InvalidAmountError(
+                f"Amount cannot have more than {AMOUNT_SCALE} decimal places"
+            )
         if not isinstance(self.currency, str) or not _CURRENCY_RE.match(self.currency):
             raise CurrencyMismatchError(f"Invalid currency code: {self.currency!r}")
 

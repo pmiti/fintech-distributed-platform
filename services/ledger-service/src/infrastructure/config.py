@@ -38,4 +38,6 @@ class Settings(BaseSettings):
 # importar el módulo).
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()  # type: ignore[call-arg]  # valores del entorno
+    # Los valores salen del entorno. El plugin pydantic.mypy sabe que BaseSettings
+    # no exige pasarlos como argumentos, por eso no hace falta un "type: ignore".
+    return Settings()

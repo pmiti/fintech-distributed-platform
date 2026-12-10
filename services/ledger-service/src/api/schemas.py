@@ -23,6 +23,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.domain.entities import Account
+from src.domain.value_objects import AMOUNT_PRECISION, AMOUNT_SCALE
 
 # Tipo reutilizable: la regla de formato de moneda se declara una sola vez.
 CurrencyCode = Annotated[str, Field(pattern=r"^[A-Z]{3}$", examples=["USD"])]
@@ -41,8 +42,17 @@ class AmountOperationRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    # Igual que la columna NUMERIC(18, 2): nada se redondea ni desborda.
-    amount: Annotated[Decimal, Field(max_digits=18, decimal_places=2, examples=["10.50"])]
+    # Mismos límites que Money (de ahí salen las constantes): un monto mal formado
+    # se rechaza antes de llegar al dominio y queda documentado en OpenAPI. El tope
+    # del SALDO resultante lo sigue controlando Money.
+    amount: Annotated[
+        Decimal,
+        Field(
+            max_digits=AMOUNT_PRECISION,
+            decimal_places=AMOUNT_SCALE,
+            examples=["10.50"],
+        ),
+    ]
     currency: CurrencyCode
 
     # mode="before": se ejecuta sobre el valor crudo, antes de convertirlo a Decimal.

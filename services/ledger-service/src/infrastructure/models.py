@@ -7,6 +7,8 @@ POO / SOLID
 - Herencia: AccountModel hereda de Base (DeclarativeBase), que registra la tabla
   en Base.metadata; Alembic usa ese metadata.
 - S: AccountModel describe cómo se guarda; Account define cómo se comporta.
+- D: la precisión de la columna se toma de las constantes del dominio (Money); la
+  infraestructura se adapta a la regla de negocio, no al revés.
 
 EN LA ENTREVISTA
 "Modelo ORM no es entidad de dominio. Separarlos cuesta una traducción en el
@@ -18,8 +20,7 @@ from decimal import Decimal
 from sqlalchemy import Boolean, CheckConstraint, MetaData, Numeric, String
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-BALANCE_PRECISION = 18
-BALANCE_SCALE = 2
+from src.domain.value_objects import AMOUNT_PRECISION, AMOUNT_SCALE
 
 # naming_convention: nombres de constraints predecibles para migraciones futuras.
 NAMING_CONVENTION = {
@@ -45,7 +46,8 @@ class AccountModel(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     # NUMERIC es decimal exacto y SQLAlchemy lo entrega como Decimal; nunca FLOAT.
+    # Si cambian AMOUNT_PRECISION/AMOUNT_SCALE hace falta una migración de Alembic.
     balance: Mapped[Decimal] = mapped_column(
-        Numeric(BALANCE_PRECISION, BALANCE_SCALE), nullable=False
+        Numeric(AMOUNT_PRECISION, AMOUNT_SCALE), nullable=False
     )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False)

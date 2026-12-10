@@ -73,7 +73,9 @@ class Account:
 
     def credit(self, amount: Money) -> None:
         self._validate_operation(amount)
-        self._balance = self._balance.add(amount)  # lanza error si la moneda difiere
+        # add() lanza error si la moneda difiere o si el saldo superaría el tope de
+        # Money; en ambos casos el saldo queda intacto.
+        self._balance = self._balance.add(amount)
 
     def debit(self, amount: Money) -> None:
         self._validate_operation(amount)

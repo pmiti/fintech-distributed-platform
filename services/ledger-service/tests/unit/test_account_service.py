@@ -1,9 +1,10 @@
 """Tests unitarios de AccountService y Money.
 
 RESPONSABILIDAD (tests unitarios de dominio y aplicación)
-Cubren: operaciones válidas; montos cero, negativos o float; monedas distintas o
-mal formadas; fondos insuficientes (saldo intacto); cuenta inactiva; cuenta
-inexistente e inmutabilidad.
+Cubren: operaciones válidas; montos cero, negativos, float, con demasiados
+decimales o sobre el tope; monedas distintas o mal formadas; fondos insuficientes
+y desborde del saldo (saldo intacto); cuenta inactiva; cuenta inexistente;
+cambios sin save() que no se persisten e inmutabilidad.
 
 POO / SOLID
 - L y D: el servicio real funciona con InMemoryAccountRepository, inyectado en
@@ -12,8 +13,9 @@ POO / SOLID
 
 EN LA ENTREVISTA
 "Son tests de comportamiento contra el servicio real con un fake, sin mocks
-frágiles atados a qué métodos se llaman. No prueban concurrencia ni detectan un
-save() olvidado en credit/debit; eso lo cubren los tests de integración".
+frágiles atados a qué métodos se llaman. Como el fake guarda copias, un save()
+olvidado en credit/debit haría fallar estos tests. No prueban concurrencia ni
+transacciones; eso lo cubren los tests de integración".
 
 CÓMO CORRERLOS (desde services/ledger-service)
     uv run pytest      (los de integración se omiten sin TEST_DATABASE_URL)
@@ -32,7 +34,7 @@ from src.domain.exceptions import (
     InvalidAmountError,
 )
 from src.domain.repositories import AccountRepository
-from src.domain.value_objects import Money
+from src.domain.value_objects import MAX_AMOUNT, Money
 from src.infrastructure.in_memory_repository import InMemoryAccountRepository
 
 
@@ -97,6 +99,18 @@ def test_money_rejects_float() -> None:
         Money(1.5, "USD")  # type: ignore[arg-type]
 
 
+# El límite es regla de dominio: se rechaza (no se redondea) sin depender de la base.
+@pytest.mark.parametrize("value", ["0.001", "1.005"])
+def test_money_rejects_more_than_two_decimals(value: str) -> None:
+    with pytest.raises(InvalidAmountError):
+        usd(value)
+
+
+def test_money_rejects_amount_at_or_above_maximum() -> None:
+    with pytest.raises(InvalidAmountError):
+        Money(MAX_AMOUNT, "USD")
+
+
 @pytest.mark.parametrize("code", ["usd", "US", "USDD", "", "12$"])
 def test_money_rejects_invalid_currency(code: str) -> None:
     with pytest.raises(CurrencyMismatchError):
@@ -129,6 +143,17 @@ async def test_insufficient_funds_leaves_balance_untouched(service: AccountServi
     assert (await service.get_account(account.id)).balance == usd("10")
 
 
+# Antes esto solo fallaba en PostgreSQL; ahora el dominio lo rechaza en cualquier
+# repositorio y el saldo queda intacto.
+async def test_credit_overflow_leaves_balance_untouched(service: AccountService) -> None:
+    account = await service.create_account("USD")
+    maximum = usd("9999999999999999.99")
+    await service.credit_account(account.id, maximum)
+    with pytest.raises(InvalidAmountError):
+        await service.credit_account(account.id, usd("0.01"))
+    assert (await service.get_account(account.id)).balance == maximum
+
+
 # --- Cuentas inactivas ------------------------------------------------------
 @pytest.mark.parametrize("op", ["credit_account", "debit_account"])
 async def test_inactive_account_rejects_operations(
@@ -139,6 +164,14 @@ async def test_inactive_account_rejects_operations(
     await repo.save(account)
     with pytest.raises(InactiveAccountError):
         await getattr(service, op)(account.id, usd("1"))
+
+
+# --- Persistencia del fake ---------------------------------------------------
+# Un cambio sobre la entidad devuelta no se persiste sin save(), como en una base real.
+async def test_changes_without_save_are_not_persisted(service: AccountService) -> None:
+    account = await service.create_account("USD")
+    account.deactivate()
+    assert (await service.get_account(account.id)).is_active
 
 
 # --- No encontrada / inmutable -------------------------------------------

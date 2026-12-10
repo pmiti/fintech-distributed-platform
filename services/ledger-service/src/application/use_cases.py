@@ -13,6 +13,11 @@ POO / SOLID
 EN LA ENTREVISTA
 "Lo testeo sin framework ni base de datos inyectando el repositorio en memoria, y
 cambiar PostgreSQL por otra tecnología no toca esta capa".
+Contrato de transacción: el servicio NO abre ni confirma transacciones. Quien lo
+invoca debe envolver cada llamada en "async with session_factory.begin()" (así lo
+hace provide_session en api/main.py). Un worker que use session_factory() a secas
+nunca haría commit: las escrituras se perderían al cerrar la sesión y el bloqueo
+FOR UPDATE no tendría una transacción explícita que lo delimite.
 Límites actuales: no hay idempotencia (un débito reintentado se aplica dos veces)
 ni historial de movimientos.
 """
@@ -26,7 +31,11 @@ from src.domain.value_objects import Money
 
 
 class AccountService:
-    """Orquesta los casos de uso; depende solo de los protocolos de repositorio."""
+    """Orquesta los casos de uso; depende solo de los protocolos de repositorio.
+
+    Invocarlo siempre dentro de una transacción abierta por quien lo llama
+    (session_factory.begin()); el servicio no hace commit ni rollback.
+    """
 
     # Normalmente reader y writer son el mismo objeto; separarlos en la firma deja
     # explícito qué capacidad usa cada operación (ISP).

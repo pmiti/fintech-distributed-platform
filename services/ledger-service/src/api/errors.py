@@ -13,8 +13,9 @@ POO / SOLID
 EN LA ENTREVISTA
 "409 es un conflicto con el estado actual del recurso; 422 es una entrada que no
 se puede procesar. El dominio no conoce ninguno de los dos".
-Detalle: la búsqueda usa el tipo exacto; una subclase de un error mapeado no
-hereda su código y termina en 500.
+Detalle: la búsqueda recorre el MRO de la excepción, así que una subclase de un
+error mapeado hereda el código de su ancestro más cercano. Un DomainError sin
+ningún ancestro mapeado termina en 500.
 """
 
 from fastapi import FastAPI, Request, status
@@ -39,11 +40,22 @@ _STATUS_BY_ERROR: dict[type[DomainError], int] = {
 }
 
 
+# El MRO va de la clase más específica a la más general: gana el ancestro mapeado
+# más cercano. issubclass() acota el tipo para el type checker (de type a
+# type[DomainError]) y descarta object y Exception.
+def _status_for(error: Exception) -> int | None:
+    for error_type in type(error).__mro__:
+        if issubclass(error_type, DomainError) and error_type in _STATUS_BY_ERROR:
+            return _STATUS_BY_ERROR[error_type]
+    return None
+
+
 async def _handle_domain_error(_: Request, error: Exception) -> JSONResponse:
+    status_code = _status_for(error)
     # Un DomainError sin mapear es un error de programación: que termine en 500.
-    if type(error) not in _STATUS_BY_ERROR:
+    if status_code is None:
         raise error
-    return JSONResponse({"detail": str(error)}, _STATUS_BY_ERROR[type(error)])
+    return JSONResponse({"detail": str(error)}, status_code)
 
 
 async def _handle_validation_error(_: Request, error: Exception) -> JSONResponse:
@@ -56,7 +68,8 @@ async def _handle_validation_error(_: Request, error: Exception) -> JSONResponse
     return JSONResponse({"detail": detail}, status.HTTP_422_UNPROCESSABLE_CONTENT)
 
 
-# El handler de DomainError también atrapa sus subclases.
+# Starlette elige el handler por la jerarquía: el de DomainError recibe también
+# sus subclases, y _status_for decide el código.
 def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(DomainError, _handle_domain_error)
     app.add_exception_handler(RequestValidationError, _handle_validation_error)

@@ -28,6 +28,7 @@ import json
 import logging
 import os
 from collections.abc import AsyncIterator
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -56,12 +57,13 @@ async def client() -> AsyncIterator[AsyncClient]:
 async def create_account(client: AsyncClient, currency: str = "USD") -> str:
     response = await client.post("/accounts", json={"currency": currency})
     assert response.status_code == 201, response.text
-    return response.json()["id"]
+    # json() devuelve Any: str() lo convierte al tipo declarado para mypy --strict.
+    return str(response.json()["id"])
 
 
 async def operate(
     client: AsyncClient, account_id: str, operation: str, amount: str, currency: str = "USD"
-) -> tuple[int, dict]:
+) -> tuple[int, dict[str, Any]]:
     response = await client.post(
         f"/accounts/{account_id}/{operation}",
         json={"amount": amount, "currency": currency},
@@ -70,7 +72,7 @@ async def operate(
 
 
 async def balance_of(client: AsyncClient, account_id: str) -> str:
-    return (await client.get(f"/accounts/{account_id}")).json()["balance"]
+    return str((await client.get(f"/accounts/{account_id}")).json()["balance"])
 
 
 async def test_health(client: AsyncClient) -> None:

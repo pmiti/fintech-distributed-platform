@@ -8,7 +8,8 @@ POO / SOLID
   coinciden y eso basta para cumplir el contrato.
 - L: AccountService puede usar esta clase o InMemoryAccountRepository sin cambios.
 - D: este detalle depende de las abstracciones y entidades del dominio.
-- S: solo persistencia (más la protección de los límites de la columna).
+- S: solo persistencia. Los límites del monto (escala y tope) los garantiza
+  Money en el dominio, así que todo Account que llega aquí ya cabe en la columna.
 - Patrón Repository + Data Mapper (_to_entity / _to_model).
 
 EN LA ENTREVISTA (SELECT ... FOR UPDATE)
@@ -29,23 +30,12 @@ EN LA ENTREVISTA (SELECT ... FOR UPDATE)
 - El lock NO da idempotencia: un débito reintentado se aplica dos veces.
 """
 
-from decimal import Decimal
-
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domain.entities import Account
-from src.domain.exceptions import InvalidAmountError
 from src.domain.value_objects import Money
-from src.infrastructure.models import (
-    BALANCE_PRECISION,
-    BALANCE_SCALE,
-    AccountModel,
-)
-
-# Límites derivados de NUMERIC(18, 2): mínima unidad 0.01 y tope 10^16.
-_SMALLEST_UNIT = Decimal(1).scaleb(-BALANCE_SCALE)
-_BALANCE_LIMIT = Decimal(1).scaleb(BALANCE_PRECISION - BALANCE_SCALE)  # límite excluido
+from src.infrastructure.models import AccountModel
 
 
 class PostgresAccountRepository:
@@ -76,21 +66,9 @@ class PostgresAccountRepository:
 
     async def save(self, account: Account) -> None:
         """Inserta o actualiza. Para evitar lost updates, cargar antes con for_update."""
-        self._ensure_storable(account.balance)
         # merge() decide entre INSERT y UPDATE según la clave primaria.
         await self._session.merge(self._to_model(account))
         await self._session.flush()  # envía el SQL ya, sin commit: los errores saltan aquí
-
-    @staticmethod
-    def _ensure_storable(balance: Money) -> None:
-        # PostgreSQL redondearía EN SILENCIO los decimales sobrantes, así que se
-        # rechazan. También lo que no cabe en la columna (422 en vez de 500).
-        if balance.amount >= _BALANCE_LIMIT:
-            raise InvalidAmountError("Balance exceeds the maximum supported value")
-        if balance.amount != balance.amount.quantize(_SMALLEST_UNIT):
-            raise InvalidAmountError(
-                f"Balance cannot have more than {BALANCE_SCALE} decimal places"
-            )
 
     @staticmethod
     def _to_entity(model: AccountModel) -> Account:

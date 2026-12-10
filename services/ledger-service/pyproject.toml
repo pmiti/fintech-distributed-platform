@@ -1,5 +1,5 @@
 # Metadatos y dependencias del servicio (entorno).
-# Responsabilidad: declarar la versión de Python, las dependencias y pytest.
+# Responsabilidad: declarar la versión de Python, las dependencias, pytest y mypy.
 # POO/SOLID: no aplica POO. Cada servicio declara sus propias dependencias.
 # Entrevista: "uv.lock fija las versiones exactas, para builds reproducibles".
 # uv.lock lo genera uv y no se comenta ni edita a mano.
@@ -23,9 +23,21 @@ dependencies = [
 [dependency-groups]
 dev = [
     "httpx>=0.29.0",
+    "mypy>=2.4.1",
     "pytest>=8.0",
     "pytest-asyncio>=0.24",
 ]
+
+# mypy verifica en análisis estático lo que Python no comprueba al ejecutar: que
+# los repositorios cumplan los Protocol del dominio y los type hints en general.
+# strict activa todos los chequeos opcionales (CLAUDE.md pide tipado estricto).
+# Se corre con: make typecheck.
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src", "tests"]
+# Plugin de Pydantic: entiende los __init__ generados de BaseModel y BaseSettings.
+plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 # Permite importar "src..." en los tests sin instalar el proyecto.

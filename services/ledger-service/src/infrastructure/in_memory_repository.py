@@ -11,10 +11,12 @@ POO / SOLID
 EN LA ENTREVISTA
 "Es un fake: una implementación real y simple que permite tests rápidos sin base
 de datos ni mocks frágiles".
+"Guarda y devuelve copias, como una base real: un cambio que no pasa por save() no
+se persiste, así que un test unitario detecta un save() olvidado".
 Sé honesto sobre sus límites, porque la sustitución no es total:
 1. No bloquea con for_update, así que no sirve para probar concurrencia.
-2. Devuelve la misma referencia guardada: un cambio se ve aunque no se llame a
-   save(), por lo que no detectaría un save() olvidado.
+2. No tiene transacciones: no hay rollback si un caso de uso falla después de un
+   save().
 Eso se cubre con los tests de integración contra PostgreSQL.
 """
 
@@ -31,7 +33,14 @@ class InMemoryAccountRepository:
         self, account_id: str, for_update: bool = False
     ) -> Account | None:
         # Acepta for_update para respetar la firma del contrato; aquí no hay bloqueo.
-        return self._accounts.get(account_id)
+        stored = self._accounts.get(account_id)
+        return None if stored is None else self._copy(stored)
 
     async def save(self, account: Account) -> None:
-        self._accounts[account.id] = account
+        self._accounts[account.id] = self._copy(account)
+
+    # Copia vía restore() (igual que el repositorio de Postgres al leer una fila).
+    # Money es inmutable, así que se puede compartir sin copiarlo.
+    @staticmethod
+    def _copy(account: Account) -> Account:
+        return Account.restore(account.id, account.balance, account.is_active)

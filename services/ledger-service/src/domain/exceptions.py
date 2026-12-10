@@ -25,7 +25,9 @@ class DomainError(Exception):
 
 
 class InvalidAmountError(DomainError):
-    """El monto no es un Decimal válido, es negativo o es cero donde no se permite."""
+    """El monto no es un Decimal válido, es negativo, es cero donde no se permite,
+    tiene más decimales de los admitidos o supera el tope.
+    """
 
 
 class CurrencyMismatchError(DomainError):
