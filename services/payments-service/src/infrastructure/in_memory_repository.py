@@ -22,6 +22,10 @@ Límites honestos:
    inactivas): solo registra llamadas y falla cuando se le pide. Si un fallo debe
    ocurrir en la compensación se infiere así: un crédito a una cuenta que esa misma
    referencia ya debitó es una compensación.
+3. PENDIENTE (configuración): este servicio aún no lee variables de entorno. Al
+   agregar PostgreSQL/Redis, replicar el patrón del ledger-service: Settings
+   (BaseSettings) sin valor por defecto para las URLs, .env.example versionado,
+   .env local ignorado por git y una sección de configuración en un README.
 """
 
 from dataclasses import dataclass
