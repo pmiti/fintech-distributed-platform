@@ -2,13 +2,13 @@
 Guía de uso del ledger-service (entorno: documentación).
 
 RESPONSABILIDAD
-Explicar cómo correr los tests y el chequeo de tipos del servicio. No describe la arquitectura completa:
+Explicar cómo configurar, migrar y probar el servicio. No describe la arquitectura completa:
 eso vive en los encabezados de cada archivo y en docker-compose.yml.
 
 POO/SOLID: no aplica.
 
 LIMITACIONES
-Solo cubre tests y chequeo de tipos. Faltan secciones de configuración y despliegue.
+Cubre configuración local, migraciones, tests y chequeo de tipos. Falta la sección de despliegue.
 
 Entrevista: "cada servicio documenta cómo se prueba y qué infraestructura necesita".
 -->
@@ -16,6 +16,28 @@ Entrevista: "cada servicio documenta cómo se prueba y qué infraestructura nece
 # ledger-service
 
 Servicio contable (cuentas y saldos). FastAPI + SQLAlchemy async + PostgreSQL.
+
+## Configuración y migraciones
+
+El servicio lee su configuración del entorno (`src/infrastructure/config.py`). `DATABASE_URL` es obligatoria: sin ella, el servicio y Alembic fallan al arrancar.
+
+Para desarrollo local, creá tu `.env` a partir de la plantilla (desde `services/ledger-service/`):
+
+```bash
+cp .env.example .env
+```
+
+- `.env.example` se versiona (sin secretos reales); `.env` está en `.gitignore`.
+- El `.env` apunta a la base `ledger` (desarrollo). Una variable de entorno real tiene prioridad sobre el `.env`.
+- En producción/CI no hay `.env`: las variables las inyecta la plataforma (en `docker-compose.yml` se definen en `environment`).
+
+Migrar la base de desarrollo (`ledger`, toma `DATABASE_URL` del `.env`):
+
+```bash
+uv run alembic upgrade head
+```
+
+Migrar la base de test: pasá la URL en la línea de comandos (ver "Preparación para `make test-all`"). Nunca cambies el `.env` para apuntar a `ledger_test`: un comando olvidado migraría la base equivocada.
 
 ## Tests
 
