@@ -1,10 +1,10 @@
 """Modelos ORM: detalles de persistencia, separados de las entidades de dominio.
 
 RESPONSABILIDAD (capa: infrastructure)
-Describir el esquema de la tabla accounts en SQLAlchemy 2.0.
+Describir el esquema de las tablas accounts y ledger_operations en SQLAlchemy 2.0.
 
 POO / SOLID
-- Herencia: AccountModel hereda de Base (DeclarativeBase), que registra la tabla
+- Herencia: AccountModel y LedgerOperationModel heredan de Base (DeclarativeBase), que registra la tabla
   en Base.metadata; Alembic usa ese metadata.
 - S: AccountModel describe cómo se guarda; Account define cómo se comporta.
 - D: la precisión de la columna se toma de las constantes del dominio (Money); la
@@ -15,9 +15,20 @@ EN LA ENTREVISTA
 repositorio, pero el dominio no queda atado al esquema ni a SQLAlchemy".
 """
 
+from datetime import UTC, datetime
 from decimal import Decimal
+from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, CheckConstraint, MetaData, Numeric, String
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    MetaData,
+    Numeric,
+    String,
+    Uuid,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from src.domain.value_objects import AMOUNT_PRECISION, AMOUNT_SCALE
@@ -26,6 +37,9 @@ from src.domain.value_objects import AMOUNT_PRECISION, AMOUNT_SCALE
 NAMING_CONVENTION = {
     "ck": "ck_%(table_name)s_%(constraint_name)s",
     "pk": "pk_%(table_name)s",
+    "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+    "uq": "uq_%(table_name)s_%(column_0_name)s",
+    "ix": "ix_%(table_name)s_%(column_0_name)s",
 }
 
 
@@ -51,3 +65,31 @@ class AccountModel(Base):
         Numeric(AMOUNT_PRECISION, AMOUNT_SCALE), nullable=False
     )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
+
+# Una fila por movimiento con reference_id. El UNIQUE sobre reference_id es la red
+# de seguridad final de la idempotencia: aunque falle el chequeo del caso de uso, la
+# base impide registrar el mismo reference_id dos veces.
+class LedgerOperationModel(Base):
+    __tablename__ = "ledger_operations"
+    __table_args__ = (
+        CheckConstraint(
+            "operation_type IN ('DEBIT', 'CREDIT')", name="operation_type_valid"
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    # unique=True + index=True: SQLAlchemy crea un índice único, que ya sirve para
+    # buscar por reference_id.
+    reference_id: Mapped[UUID] = mapped_column(Uuid, unique=True, index=True)
+    account_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("accounts.id"), nullable=False
+    )
+    operation_type: Mapped[str] = mapped_column(String(6), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(
+        Numeric(AMOUNT_PRECISION, AMOUNT_SCALE), nullable=False
+    )
+    # timezone=True guarda timestamptz; la hora se fija en UTC desde la aplicación.
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
+    )

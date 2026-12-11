@@ -1,7 +1,8 @@
 """Implementación PostgreSQL del repositorio de cuentas.
 
 RESPONSABILIDAD (capa: infrastructure)
-Cargar y guardar Account en PostgreSQL, traduciendo entre modelo ORM y entidad.
+Cargar y guardar Account en PostgreSQL, y registrar/consultar los movimientos
+(ledger_operations) usados para la idempotencia por reference_id.
 
 POO / SOLID
 - Protocol sin herencia: la clase no hereda de AccountRepository, pero sus firmas
@@ -27,15 +28,21 @@ EN LA ENTREVISTA (SELECT ... FOR UPDATE)
 - Costo: serializa las operaciones de una misma cuenta; transacciones cortas.
 - A futuro (transferencias entre 2 cuentas): bloquear siempre en el mismo orden
   (p. ej. por id) para evitar deadlocks.
-- El lock NO da idempotencia: un débito reintentado se aplica dos veces.
+- El lock NO da idempotencia por sí solo: para eso el caso de uso consulta
+  ledger_operations (UNIQUE sobre reference_id) tras bloquear la cuenta, en la misma
+  transacción. Si dos requests con el mismo reference_id llegan a cuentas distintas,
+  el UNIQUE rechaza el segundo INSERT (IntegrityError) y se hace rollback.
 """
+
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domain.entities import Account
+from src.domain.operations import LedgerOperation, OperationType
 from src.domain.value_objects import Money
-from src.infrastructure.models import AccountModel
+from src.infrastructure.models import AccountModel, LedgerOperationModel
 
 
 class PostgresAccountRepository:
@@ -69,6 +76,33 @@ class PostgresAccountRepository:
         # merge() decide entre INSERT y UPDATE según la clave primaria.
         await self._session.merge(self._to_model(account))
         await self._session.flush()  # envía el SQL ya, sin commit: los errores saltan aquí
+
+    async def get_operation(self, reference_id: UUID) -> LedgerOperation | None:
+        statement = select(LedgerOperationModel).where(
+            LedgerOperationModel.reference_id == reference_id
+        )
+        model = (await self._session.execute(statement)).scalar_one_or_none()
+        if model is None:
+            return None
+        return LedgerOperation(
+            reference_id=model.reference_id,
+            account_id=model.account_id,
+            operation_type=OperationType(model.operation_type),
+            amount=model.amount,
+        )
+
+    async def record_operation(self, operation: LedgerOperation) -> None:
+        # add() + flush(): INSERT en la misma transacción que el UPDATE del saldo;
+        # ambos se confirman o se revierten juntos.
+        self._session.add(
+            LedgerOperationModel(
+                reference_id=operation.reference_id,
+                account_id=operation.account_id,
+                operation_type=operation.operation_type.value,
+                amount=operation.amount,
+            )
+        )
+        await self._session.flush()
 
     @staticmethod
     def _to_entity(model: AccountModel) -> Account:

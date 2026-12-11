@@ -1,7 +1,8 @@
 """Repositorio en memoria, útil para tests y desarrollo local.
 
 RESPONSABILIDAD (capa: infrastructure)
-Implementar el contrato de persistencia con un diccionario.
+Implementar el contrato de persistencia con diccionarios (cuentas y operaciones
+de idempotencia por reference_id).
 
 POO / SOLID
 - L: sustituye a un AccountRepository sin cambiar AccountService.
@@ -16,11 +17,14 @@ se persiste, así que un test unitario detecta un save() olvidado".
 Sé honesto sobre sus límites, porque la sustitución no es total:
 1. No bloquea con for_update, así que no sirve para probar concurrencia.
 2. No tiene transacciones: no hay rollback si un caso de uso falla después de un
-   save().
+   save() (tampoco de un record_operation()).
 Eso se cubre con los tests de integración contra PostgreSQL.
 """
 
+from uuid import UUID
+
 from src.domain.entities import Account
+from src.domain.operations import LedgerOperation
 
 
 class InMemoryAccountRepository:
@@ -28,6 +32,7 @@ class InMemoryAccountRepository:
 
     def __init__(self) -> None:
         self._accounts: dict[str, Account] = {}
+        self._operations: dict[UUID, LedgerOperation] = {}
 
     async def get_by_id(
         self, account_id: str, for_update: bool = False
@@ -38,6 +43,17 @@ class InMemoryAccountRepository:
 
     async def save(self, account: Account) -> None:
         self._accounts[account.id] = self._copy(account)
+
+    async def get_operation(self, reference_id: UUID) -> LedgerOperation | None:
+        # LedgerOperation es frozen: se puede compartir sin copiarla.
+        return self._operations.get(reference_id)
+
+    async def record_operation(self, operation: LedgerOperation) -> None:
+        # Como el UNIQUE de Postgres: registrar dos veces un reference_id es un bug
+        # del llamador (el caso de uso consulta antes), así que falla en voz alta.
+        if operation.reference_id in self._operations:
+            raise ValueError(f"reference_id {operation.reference_id} already recorded")
+        self._operations[operation.reference_id] = operation
 
     # Copia vía restore() (igual que el repositorio de Postgres al leer una fila).
     # Money es inmutable, así que se puede compartir sin copiarlo.

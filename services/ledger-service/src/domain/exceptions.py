@@ -42,6 +42,12 @@ class InactiveAccountError(DomainError):
     """Se intentó operar sobre una cuenta desactivada."""
 
 
+class IdempotencyConflictError(DomainError):
+    """Se reutilizó un reference_id con otra cuenta, otro tipo de operación u otro
+    monto que los de la operación ya registrada.
+    """
+
+
 class AccountNotFoundError(DomainError):
     """No existe una cuenta con ese identificador.
 
