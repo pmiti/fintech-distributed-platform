@@ -1,0 +1,10 @@
+# Archivos que Git no versiona (entorno).
+# POO/SOLID: no aplica. Se versiona el código fuente, no lo generado ni lo secreto.
+# Entrevista: ".env queda fuera para no filtrar credenciales; .venv y las cachés se
+# regeneran".
+
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.env
