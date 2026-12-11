@@ -22,7 +22,11 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from src.api.errors import register_exception_handlers
-from src.domain.exceptions import DomainError, InactiveAccountError
+from src.domain.exceptions import (
+    DomainError,
+    IdempotencyConflictError,
+    InactiveAccountError,
+)
 
 
 class _InactiveSubtypeError(InactiveAccountError):
@@ -48,6 +52,7 @@ def _app_raising(error: Exception) -> FastAPI:
     ("error", "expected_status"),
     [
         (InactiveAccountError("inactive"), 409),
+        (IdempotencyConflictError("reference reused"), 409),
         (_InactiveSubtypeError("inactive subtype"), 409),  # hereda el código
         (_UnmappedError("unmapped"), 500),  # error de programación
     ],

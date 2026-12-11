@@ -1,8 +1,8 @@
 """Tests de integración de la API contra un PostgreSQL real y ya migrado.
 
 RESPONSABILIDAD (tests de integración)
-Verificar de punta a punta persistencia, códigos HTTP, concurrencia y
-Correlation-ID. Se omiten si falta TEST_DATABASE_URL. Insertan filas: apuntar a
+Verificar de punta a punta persistencia, códigos HTTP, concurrencia,
+idempotencia por reference_id (tabla ledger_operations) y Correlation-ID. Se omiten si falta TEST_DATABASE_URL. Insertan filas: apuntar a
 una base descartable.
 
 POO / SOLID
@@ -62,12 +62,17 @@ async def create_account(client: AsyncClient, currency: str = "USD") -> str:
 
 
 async def operate(
-    client: AsyncClient, account_id: str, operation: str, amount: str, currency: str = "USD"
+    client: AsyncClient,
+    account_id: str,
+    operation: str,
+    amount: str,
+    currency: str = "USD",
+    reference_id: UUID | None = None,
 ) -> tuple[int, dict[str, Any]]:
-    response = await client.post(
-        f"/accounts/{account_id}/{operation}",
-        json={"amount": amount, "currency": currency},
-    )
+    body: dict[str, str] = {"amount": amount, "currency": currency}
+    if reference_id is not None:
+        body["reference_id"] = str(reference_id)
+    response = await client.post(f"/accounts/{account_id}/{operation}", json=body)
     return response.status_code, response.json()
 
 
@@ -214,3 +219,77 @@ async def test_request_log_is_json_with_correlation_id(client: AsyncClient) -> N
     entry = json.loads(lines[-1])
     assert entry["correlation_id"] == "log-test"
     assert (entry["path"], entry["status_code"]) == ("/health", 200)
+
+
+# --- Idempotencia por reference_id (tabla ledger_operations) -----------------
+@pytest.mark.parametrize(("operation", "expected"), [("credit", "150.00"), ("debit", "50.00")])
+async def test_retry_with_same_reference_id_does_not_duplicate(
+    client: AsyncClient, operation: str, expected: str
+) -> None:
+    account_id = await create_account(client)
+    await operate(client, account_id, "credit", "100.00")
+    reference_id = uuid4()
+
+    first = await operate(client, account_id, operation, "50.00", reference_id=reference_id)
+    retry = await operate(client, account_id, operation, "50.00", reference_id=reference_id)
+
+    assert first[0] == retry[0] == 200
+    assert retry[1]["balance"] == expected
+    assert await balance_of(client, account_id) == expected
+
+
+async def test_concurrent_retries_with_same_reference_id_apply_once(
+    client: AsyncClient,
+) -> None:
+    account_id = await create_account(client)
+    await operate(client, account_id, "credit", "100.00")
+    reference_id = uuid4()
+
+    results = await asyncio.gather(
+        *(operate(client, account_id, "debit", "10.00", reference_id=reference_id) for _ in range(10))
+    )
+
+    assert [status for status, _ in results] == [200] * 10
+    assert await balance_of(client, account_id) == "90.00"
+
+
+async def test_reference_id_reuse_with_other_amount_is_409(client: AsyncClient) -> None:
+    account_id = await create_account(client)
+    reference_id = uuid4()
+    await operate(client, account_id, "credit", "10.00", reference_id=reference_id)
+
+    status, _ = await operate(client, account_id, "credit", "11.00", reference_id=reference_id)
+
+    assert status == 409
+    assert await balance_of(client, account_id) == "10.00"
+
+
+async def test_reference_id_reuse_with_other_account_is_409(client: AsyncClient) -> None:
+    first, second = await create_account(client), await create_account(client)
+    reference_id = uuid4()
+    await operate(client, first, "credit", "10.00", reference_id=reference_id)
+
+    status, _ = await operate(client, second, "credit", "10.00", reference_id=reference_id)
+
+    assert status == 409
+    assert await balance_of(client, second) == "0.00"
+
+
+async def test_reference_id_reuse_with_other_operation_is_409(client: AsyncClient) -> None:
+    account_id = await create_account(client)
+    reference_id = uuid4()
+    await operate(client, account_id, "credit", "10.00", reference_id=reference_id)
+
+    status, _ = await operate(client, account_id, "debit", "10.00", reference_id=reference_id)
+
+    assert status == 409
+    assert await balance_of(client, account_id) == "10.00"
+
+
+async def test_invalid_reference_id_is_422(client: AsyncClient) -> None:
+    account_id = await create_account(client)
+    response = await client.post(
+        f"/accounts/{account_id}/credit",
+        json={"amount": "1.00", "currency": "USD", "reference_id": "not-a-uuid"},
+    )
+    assert response.status_code == 422

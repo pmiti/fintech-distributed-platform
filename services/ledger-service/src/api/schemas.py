@@ -20,6 +20,8 @@ API.
 from decimal import Decimal
 from typing import Annotated, Literal
 
+from uuid import UUID
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.domain.entities import Account
@@ -54,6 +56,9 @@ class AmountOperationRequest(BaseModel):
         ),
     ]
     currency: CurrencyCode
+    # Opcional: con reference_id, reintentar la misma llamada no repite el movimiento;
+    # sin él, no hay deduplicación.
+    reference_id: UUID | None = None
 
     # mode="before": se ejecuta sobre el valor crudo, antes de convertirlo a Decimal.
     @field_validator("amount", mode="before")

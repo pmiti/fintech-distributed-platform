@@ -61,7 +61,7 @@ def create_router(
         # Construir Money aquí activa las validaciones del dominio.
         amount = Money(body.amount, body.currency)
         return AccountResponse.from_entity(
-            await service.credit_account(account_id, amount)
+            await service.credit_account(account_id, amount, body.reference_id)
         )
 
     @router.post("/accounts/{account_id}/debit", response_model=AccountResponse)
@@ -70,7 +70,7 @@ def create_router(
     ) -> AccountResponse:
         amount = Money(body.amount, body.currency)
         return AccountResponse.from_entity(
-            await service.debit_account(account_id, amount)
+            await service.debit_account(account_id, amount, body.reference_id)
         )
 
     # Health check: 200 si la base responde, 503 si no. responses documenta el 503.

@@ -4,7 +4,8 @@ RESPONSABILIDAD (tests unitarios de dominio y aplicación)
 Cubren: operaciones válidas; montos cero, negativos, float, con demasiados
 decimales o sobre el tope; monedas distintas o mal formadas; fondos insuficientes
 y desborde del saldo (saldo intacto); cuenta inactiva; cuenta inexistente;
-cambios sin save() que no se persisten e inmutabilidad.
+cambios sin save() que no se persisten, inmutabilidad e idempotencia por
+reference_id (nuevo, reintento idéntico y conflicto por monto, cuenta, tipo o moneda).
 
 POO / SOLID
 - L y D: el servicio real funciona con InMemoryAccountRepository, inyectado en
@@ -22,6 +23,7 @@ CÓMO CORRERLOS (desde services/ledger-service)
 """
 
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 
@@ -29,6 +31,7 @@ from src.application.use_cases import AccountService
 from src.domain.exceptions import (
     AccountNotFoundError,
     CurrencyMismatchError,
+    IdempotencyConflictError,
     InactiveAccountError,
     InsufficientFundsError,
     InvalidAmountError,
@@ -184,3 +187,88 @@ def test_money_is_immutable() -> None:
     money = usd("1")
     with pytest.raises(AttributeError):
         money.amount = Decimal("2")  # type: ignore[misc]
+
+
+# --- Idempotencia por reference_id ---------------------------------------
+async def test_new_reference_id_applies_the_movement(service: AccountService) -> None:
+    account = await service.create_account("USD")
+    result = await service.credit_account(account.id, usd("10"), uuid4())
+    assert result.balance == usd("10")
+
+
+@pytest.mark.parametrize("operation", ["credit_account", "debit_account"])
+async def test_retry_with_same_reference_id_does_not_duplicate(
+    service: AccountService, operation: str
+) -> None:
+    account = await service.create_account("USD")
+    await service.credit_account(account.id, usd("100"))
+    reference_id = uuid4()
+    apply = getattr(service, operation)
+    first = await apply(account.id, usd("30"), reference_id)
+    retry = await apply(account.id, usd("30"), reference_id)
+    assert retry.balance == first.balance
+    assert (await service.get_account(account.id)).balance == first.balance
+
+
+async def test_calls_without_reference_id_are_not_deduplicated(
+    service: AccountService,
+) -> None:
+    account = await service.create_account("USD")
+    await service.credit_account(account.id, usd("10"))
+    await service.credit_account(account.id, usd("10"))
+    assert (await service.get_account(account.id)).balance == usd("20")
+
+
+async def test_failed_movement_does_not_consume_reference_id(
+    service: AccountService,
+) -> None:
+    account = await service.create_account("USD")
+    reference_id = uuid4()
+    with pytest.raises(InsufficientFundsError):
+        await service.debit_account(account.id, usd("5"), reference_id)
+    await service.credit_account(account.id, usd("5"), reference_id)
+    assert (await service.get_account(account.id)).balance == usd("5")
+
+
+async def test_same_reference_id_with_different_amount_conflicts(
+    service: AccountService,
+) -> None:
+    account = await service.create_account("USD")
+    reference_id = uuid4()
+    await service.credit_account(account.id, usd("10"), reference_id)
+    with pytest.raises(IdempotencyConflictError):
+        await service.credit_account(account.id, usd("11"), reference_id)
+    assert (await service.get_account(account.id)).balance == usd("10")
+
+
+async def test_same_reference_id_with_different_account_conflicts(
+    service: AccountService,
+) -> None:
+    first = await service.create_account("USD")
+    second = await service.create_account("USD")
+    reference_id = uuid4()
+    await service.credit_account(first.id, usd("10"), reference_id)
+    with pytest.raises(IdempotencyConflictError):
+        await service.credit_account(second.id, usd("10"), reference_id)
+    assert (await service.get_account(second.id)).balance.is_zero()
+
+
+async def test_same_reference_id_with_different_operation_type_conflicts(
+    service: AccountService,
+) -> None:
+    account = await service.create_account("USD")
+    reference_id = uuid4()
+    await service.credit_account(account.id, usd("10"), reference_id)
+    with pytest.raises(IdempotencyConflictError):
+        await service.debit_account(account.id, usd("10"), reference_id)
+    assert (await service.get_account(account.id)).balance == usd("10")
+
+
+async def test_same_reference_id_with_different_currency_conflicts(
+    service: AccountService,
+) -> None:
+    account = await service.create_account("USD")
+    reference_id = uuid4()
+    await service.credit_account(account.id, usd("10"), reference_id)
+    with pytest.raises(IdempotencyConflictError):
+        await service.credit_account(account.id, Money(Decimal("10"), "EUR"), reference_id)

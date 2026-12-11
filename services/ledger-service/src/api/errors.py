@@ -2,7 +2,8 @@
 
 RESPONSABILIDAD (capa: api)
 Es la única tabla "excepción de dominio -> código HTTP":
-404 AccountNotFound | 409 InsufficientFunds, InactiveAccount |
+404 AccountNotFound | 409 InsufficientFunds, InactiveAccount,
+IdempotencyConflict |
 422 InvalidAmount, CurrencyMismatch.
 
 POO / SOLID
@@ -26,6 +27,7 @@ from src.domain.exceptions import (
     AccountNotFoundError,
     CurrencyMismatchError,
     DomainError,
+    IdempotencyConflictError,
     InactiveAccountError,
     InsufficientFundsError,
     InvalidAmountError,
@@ -35,6 +37,7 @@ _STATUS_BY_ERROR: dict[type[DomainError], int] = {
     AccountNotFoundError: status.HTTP_404_NOT_FOUND,
     InsufficientFundsError: status.HTTP_409_CONFLICT,
     InactiveAccountError: status.HTTP_409_CONFLICT,
+    IdempotencyConflictError: status.HTTP_409_CONFLICT,
     InvalidAmountError: status.HTTP_422_UNPROCESSABLE_CONTENT,
     CurrencyMismatchError: status.HTTP_422_UNPROCESSABLE_CONTENT,
 }
