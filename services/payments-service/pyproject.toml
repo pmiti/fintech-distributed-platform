@@ -1,0 +1,40 @@
+# Metadatos y dependencias del servicio (entorno).
+# Responsabilidad: declarar la versión de Python, las dependencias, pytest y mypy.
+# POO/SOLID: no aplica POO. Cada servicio declara sus propias dependencias.
+# Entrevista: "uv.lock fija las versiones exactas, para builds reproducibles".
+# Etapa 1: sin dependencias de runtime a propósito. Dominio y aplicación son Python
+# puro; FastAPI, SQLAlchemy, Alembic y httpx se agregan en las etapas siguientes.
+# uv.lock lo genera uv y no se comenta ni edita a mano.
+
+[project]
+name = "payments-service"
+version = "0.1.0"
+description = "Payments service: transfers between ledger accounts orchestrated as a saga"
+# Se limita a Python 3.12, igual que ledger-service.
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+# Dependencias de desarrollo: la imagen de producción las excluirá (--no-dev).
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+]
+
+# mypy verifica en análisis estático lo que Python no comprueba al ejecutar: que los
+# fakes cumplan los Protocol del dominio y los type hints en general.
+# strict activa todos los chequeos opcionales (CLAUDE.md pide tipado estricto).
+# Se corre con: make typecheck. Sin plugin de Pydantic: este servicio aún no lo usa.
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+# Permite importar "src..." en los tests sin instalar el proyecto.
+pythonpath = ["."]
+testpaths = ["tests"]
+# auto: los tests async se ejecutan sin marcarlos uno por uno.
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
