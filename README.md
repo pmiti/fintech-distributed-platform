@@ -27,7 +27,7 @@ Plataforma fintech distribuida (monorepo). Cada servicio es dueño de su base de
 | Servicio | Responsabilidad | Estado | Documentación |
 |---|---|---|---|
 | `ledger-service` | Core contable (cuentas y saldos). PostgreSQL | Implementado | [README](services/ledger-service/README.md) |
-| `payments-service` | Orquestador de transferencias. PostgreSQL + Redis | Pendiente | — |
+| `payments-service` | Orquestador de transferencias. PostgreSQL + Redis | Parcial (dominio y persistencia; sin API) | [README](services/payments-service/README.md) |
 | `audit-worker` | Auditoría asíncrona. Celery + MongoDB + S3 (LocalStack) | Pendiente | — |
 | `qa-suite` | Control de calidad (Pytest, JSON Schema, Playwright) | Pendiente | — |
 

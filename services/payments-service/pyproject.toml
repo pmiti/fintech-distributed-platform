@@ -2,8 +2,9 @@
 # Responsabilidad: declarar la versión de Python, las dependencias, pytest y mypy.
 # POO/SOLID: no aplica POO. Cada servicio declara sus propias dependencias.
 # Entrevista: "uv.lock fija las versiones exactas, para builds reproducibles".
-# Etapa 1: sin dependencias de runtime a propósito. Dominio y aplicación son Python
-# puro; FastAPI, SQLAlchemy, Alembic y httpx se agregan en las etapas siguientes.
+# Dominio y aplicación son Python puro (sin dependencias). Las de runtime son solo de
+# infraestructura: SQLAlchemy + asyncpg (persistencia), Alembic (migraciones) y
+# pydantic-settings (configuración 12-Factor). FastAPI y httpx llegan en el Paso 2B.2.
 # uv.lock lo genera uv y no se comenta ni edita a mano.
 
 [project]
@@ -12,7 +13,12 @@ version = "0.1.0"
 description = "Payments service: transfers between ledger accounts orchestrated as a saga"
 # Se limita a Python 3.12, igual que ledger-service.
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "alembic>=1.20.1",
+    "asyncpg>=0.32.0",
+    "pydantic-settings>=2.16.4",
+    "sqlalchemy[asyncio]>=2.1.10",
+]
 
 # Dependencias de desarrollo: la imagen de producción las excluirá (--no-dev).
 [dependency-groups]
@@ -25,11 +31,13 @@ dev = [
 # mypy verifica en análisis estático lo que Python no comprueba al ejecutar: que los
 # fakes cumplan los Protocol del dominio y los type hints en general.
 # strict activa todos los chequeos opcionales (CLAUDE.md pide tipado estricto).
-# Se corre con: make typecheck. Sin plugin de Pydantic: este servicio aún no lo usa.
+# Se corre con: make typecheck.
 [tool.mypy]
 python_version = "3.12"
 strict = true
 files = ["src", "tests"]
+# Plugin de Pydantic: entiende los __init__ generados de BaseSettings (Settings).
+plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 # Permite importar "src..." en los tests sin instalar el proyecto.

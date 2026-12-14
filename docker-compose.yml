@@ -4,7 +4,8 @@
 # ARQUITECTURA GENERAL (monorepo)
 # - ledger-service: core contable. PostgreSQL (ACID estricto). [implementado]
 # - payments-service: orquestador de transferencias. PostgreSQL + Redis
-#   (idempotencia y broker). [pendiente]
+#   (idempotencia y broker). [parcial: dominio, casos de uso y persistencia en
+#   PostgreSQL (payments-db); API HTTP y contenedor del servicio pendientes]
 # - audit-worker: consumidor asíncrono Celery + MongoDB (persistencia políglota)
 #   + LocalStack S3. [pendiente]
 # - qa-suite: control de calidad (Pytest, JSON Schema, Playwright). [pendiente]
@@ -39,6 +40,26 @@ services:
       # -h fuerza TCP: el servidor temporal de la inicialización solo escucha en
       # el socket Unix y no debe contar como disponible.
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "ledger", "-d", "ledger"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Base propia del payments-service (cada servicio es dueño de su base). Puerto 5434
+  # en el host para no chocar con ledger-db (5433).
+  payments-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: payments
+      POSTGRES_PASSWORD: ${PAYMENTS_DB_PASSWORD:-payments_dev_password}
+      POSTGRES_DB: payments
+    ports:
+      - "127.0.0.1:5434:5432" # acceso desde el host para migraciones y tests
+    volumes:
+      - payments-db-data:/var/lib/postgresql/data
+      # Crea payments_test al inicializar el volumen (ver el script para sus límites).
+      - ./services/payments-service/db/init-databases.sql:/docker-entrypoint-initdb.d/init-databases.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "payments", "-d", "payments"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -79,3 +100,4 @@ services:
 # Volumen con nombre: los datos sobreviven a docker compose down (sin -v).
 volumes:
   ledger-db-data:
+  payments-db-data:

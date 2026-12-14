@@ -17,15 +17,12 @@ EN LA ENTREVISTA
 persiste, así que un test detecta un save() olvidado".
 Límites honestos:
 1. El repositorio no impone unicidad de la clave de idempotencia ni simula
-   concurrencia; eso se cubrirá con PostgreSQL y tests de integración.
+   concurrencia; eso lo cubre PostgresPaymentRepository (UNIQUE en la base) y sus
+   tests de integración.
 2. FakeLedgerGateway no lleva saldos ni reglas del ledger real (fondos, cuentas
    inactivas): solo registra llamadas y falla cuando se le pide. Si un fallo debe
    ocurrir en la compensación se infiere así: un crédito a una cuenta que esa misma
    referencia ya debitó es una compensación.
-3. PENDIENTE (configuración): este servicio aún no lee variables de entorno. Al
-   agregar PostgreSQL/Redis, replicar el patrón del ledger-service: Settings
-   (BaseSettings) sin valor por defecto para las URLs, .env.example versionado,
-   .env local ignorado por git y una sección de configuración en un README.
 """
 
 from dataclasses import dataclass
