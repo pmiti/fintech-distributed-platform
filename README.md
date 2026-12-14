@@ -106,8 +106,8 @@ uv sync
 ```
 
 Desde ahí seguí con el [README del ledger-service](services/ledger-service/README.md):
-cómo correr los tests (`make test-unit`, `make test-all`) y cómo preparar la base
-descartable `ledger_test`.
+`.env`, migraciones (`make migrate`, `make migrate-test`), tests (`make test-all`),
+ejecución local (`make run`, puerto 8000) y la base descartable `ledger_test`.
 
 En WSL, si Docker da "permission denied" sobre el socket, iniciá Docker Desktop y
 ejecutá los comandos con `sg docker -c "<comando>"`.

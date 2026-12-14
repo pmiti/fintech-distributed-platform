@@ -54,7 +54,7 @@ cp .env.example .env
 Migrar la base de desarrollo (`ledger`, toma `DATABASE_URL` del `.env`):
 
 ```bash
-uv run alembic upgrade head
+make migrate        # equivale a: uv run alembic upgrade head
 ```
 
 La base de test (`ledger_test`) usa su propia URL (`TEST_DATABASE_URL`, definida en el `Makefile`) y se migra sola al correr los tests de integración (`tests/integration/conftest.py`); `make migrate-test` la migra sin correr tests. Nunca cambies el `.env` para apuntar a `ledger_test`: un comando olvidado migraría la base equivocada.
@@ -65,14 +65,16 @@ La base de test (`ledger_test`) usa su propia URL (`TEST_DATABASE_URL`, definida
 |---|---|---|
 | `uv run pytest` | Unitarios. Los de integración se omiten si falta `TEST_DATABASE_URL` | No |
 | `make test-unit` | Solo `tests/unit` | No |
-| `make test-all` | Unitarios + integración (`pytest -v` con `TEST_DATABASE_URL` ya definida) | Sí |
-| `make migrate-test` | Migra `ledger_test` sin correr tests (opcional: `test-all` ya migra) | Sí |
+| `make test-integration` | Solo `tests/integration` (API contra `ledger_test` real), con `TEST_DATABASE_URL` | Sí |
+| `make test-all` | `test-unit` + `test-integration` | Sí |
+| `make run` | Arranca la API en `:8000` con recarga (no a la vez que el ledger de docker compose, que usa el mismo puerto) | Sí (`ledger-db` migrada y `.env`) |
+| `make migrate` / `make migrate-test` | Migra `ledger` (vía `.env`) / `ledger_test` sin correr tests (opcional: los tests ya la migran) | Sí |
 | `make typecheck` | `mypy --strict` sobre `src` y `tests` (config en `pyproject.toml`) | No |
 
-Ejecutá estos comandos desde `services/ledger-service/`. `make test-all` equivale a:
+Ejecutá estos comandos desde `services/ledger-service/`. `make test-integration` equivale a:
 
 ```bash
-TEST_DATABASE_URL=postgresql+asyncpg://ledger:ledger_dev_password@127.0.0.1:5433/ledger_test uv run pytest -v
+TEST_DATABASE_URL=postgresql+asyncpg://ledger:ledger_dev_password@127.0.0.1:5433/ledger_test uv run pytest tests/integration -v
 ```
 
 Para usar otra base: `make test-all TEST_DATABASE_URL=postgresql+asyncpg://...`.
