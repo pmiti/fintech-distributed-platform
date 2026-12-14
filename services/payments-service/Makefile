@@ -12,8 +12,9 @@
 # LIMITACIONES
 # - Ningún target levanta Postgres ni crea bases: se asume docker compose up -d
 #   payments-db (que crea payments y payments_test al inicializar el volumen).
-# - test-integration NO migra payments_test: corré make migrate-test antes (o la
-#   primera vez que la crees). make migrate migra solo la base de desarrollo.
+# - test-integration no necesita migrate-test: tests/integration/conftest.py migra
+#   payments_test antes del primer test. migrate-test sirve para migrarla sin correr
+#   tests. make migrate migra solo la base de desarrollo.
 # - run necesita payments-db migrada (make migrate) y un .env (ver README). La
 #   llamada al ledger-service solo funciona si éste está levantado (LEDGER_SERVICE_URL).
 # - No hay target lint: el proyecto no configura un linter; el chequeo estático es

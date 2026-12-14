@@ -58,7 +58,7 @@ Migrar la base de desarrollo (`payments`, toma `DATABASE_URL` del `.env`):
 make migrate        # equivale a: uv run alembic upgrade head
 ```
 
-La base de test (`payments_test`) usa su propia URL (`TEST_DATABASE_URL`, definida en el `Makefile`) y se migra con `make migrate-test`. Nunca cambies el `.env` para apuntar a `payments_test`: un comando olvidado migraría la base equivocada.
+La base de test (`payments_test`) usa su propia URL (`TEST_DATABASE_URL`, definida en el `Makefile`) y se migra sola al correr los tests de integración (`tests/integration/conftest.py`); `make migrate-test` la migra sin correr tests. Nunca cambies el `.env` para apuntar a `payments_test`: un comando olvidado migraría la base equivocada.
 
 `docker-compose.yml` crea `payments` y `payments_test` al inicializar el volumen de `payments-db` (script `db/init-databases.sql`). Si el volumen ya existía sin ella: `docker compose exec payments-db createdb -U payments payments_test`.
 
@@ -109,18 +109,17 @@ Resultado esperado: `201` con `"status":"COMPLETED"`. Repetir el mismo `curl` de
 | `make test-integration` | Solo `tests/integration` (repositorio y API contra `payments_test` real; el cliente del ledger contra un `httpx.MockTransport`), con `TEST_DATABASE_URL` | Sí |
 | `make run` | Arranca la API en `:8002` con recarga | Sí (`payments-db`) |
 | `make test-all` | `test-unit` + `test-integration` | Sí |
-| `make migrate` / `make migrate-test` | Migra `payments` (vía `.env`) / `payments_test` | Sí |
+| `make migrate` / `make migrate-test` | Migra `payments` (vía `.env`) / `payments_test` sin correr tests (opcional: los tests ya la migran) | Sí |
 | `make typecheck` | `mypy --strict` sobre `src` y `tests` (config en `pyproject.toml`) | No |
 
 Ejecutá estos comandos desde `services/payments-service/`. Primera vez para `make test-all`:
 
 ```bash
 docker compose up -d payments-db   # desde la raíz del repo
-make migrate-test
 make test-all
 ```
 
-`make` no levanta Postgres ni migra por vos. Los tests de integración vacían (`TRUNCATE`) e insertan filas: usá siempre una base descartable, nunca `payments`. Para otra base: `make test-all TEST_DATABASE_URL=postgresql+asyncpg://...`.
+`make` no levanta Postgres por vos. Las tablas de `payments_test` las crea la propia suite: `tests/integration/conftest.py` corre `alembic upgrade head` sobre `TEST_DATABASE_URL` antes del primer test de integración. Los tests de integración vacían (`TRUNCATE`) e insertan filas: usá siempre una base descartable, nunca `payments`. Para otra base: `make test-all TEST_DATABASE_URL=postgresql+asyncpg://...`.
 
 ### Requisito: GNU make
 

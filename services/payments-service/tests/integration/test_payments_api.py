@@ -20,8 +20,8 @@ ganador. Resultado esperado: un 201, un 200, el mismo id y UNA sola pareja
 débito/crédito en el ledger".
 
 CÓMO CORRERLOS (desde services/payments-service, con payments-db levantada)
-    make migrate-test
     make test-integration
+conftest.py migra payments_test antes del primer test.
 """
 
 import asyncio

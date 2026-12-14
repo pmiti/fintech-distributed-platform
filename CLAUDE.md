@@ -10,7 +10,7 @@
 Run from `services/ledger-service/` (shortcuts defined in its `Makefile`, details in its `README.md`):
 - `uv run pytest`: unit tests only; integration tests are skipped when `TEST_DATABASE_URL` is not set.
 - `make test-unit`: unit tests only (`tests/unit`).
-- `make test-all`: full suite (unit + integration) with `TEST_DATABASE_URL` pointing to the disposable `ledger_test` database on `127.0.0.1:5433`. Requires Postgres up (`docker compose up -d ledger-db`), the `ledger_test` database created and migrated (`alembic upgrade head`); `make` does not do this.
+- `make test-all`: full suite (unit + integration) with `TEST_DATABASE_URL` pointing to the disposable `ledger_test` database on `127.0.0.1:5433`. Requires Postgres up (`docker compose up -d ledger-db`), which creates `ledger_test` when its volume is initialized; `tests/integration/conftest.py` migrates it (`alembic upgrade head`) before the first integration test.
 - Integration tests insert rows: never point `TEST_DATABASE_URL` at the `ledger` database.
 
 ## Architecture & Design Principles

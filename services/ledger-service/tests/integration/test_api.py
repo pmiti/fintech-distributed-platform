@@ -1,4 +1,4 @@
-"""Tests de integración de la API contra un PostgreSQL real y ya migrado.
+"""Tests de integración de la API contra un PostgreSQL real.
 
 RESPONSABILIDAD (tests de integración)
 Verificar de punta a punta persistencia, códigos HTTP, concurrencia,
@@ -15,13 +15,10 @@ EN LA ENTREVISTA (evidencia del bloqueo, con 25 requests concurrentes)
   ser 10) y, tras 25 créditos de 1.00, el saldo fue 2.00 en vez de 25.00.
 - Con FOR UPDATE: 10 débitos OK + 15 con 409 y saldo 0.00; créditos = 25.00.
 
-CÓMO CORRERLOS
-Usan una base aparte. Desde la raíz, con compose levantado, crearla una sola vez:
-    docker compose exec ledger-db createdb -U ledger ledger_test
-Luego, desde services/ledger-service:
-    export DATABASE_URL=postgresql+asyncpg://ledger:ledger_dev_password@127.0.0.1:5433/ledger_test
-    uv run alembic upgrade head
-    TEST_DATABASE_URL=$DATABASE_URL uv run pytest
+CÓMO CORRERLOS (desde services/ledger-service, con docker compose up -d ledger-db)
+    make test-all
+Usan la base aparte ledger_test (la crea docker compose); conftest.py la migra antes
+del primer test.
 """
 
 import asyncio

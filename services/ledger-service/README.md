@@ -57,7 +57,7 @@ Migrar la base de desarrollo (`ledger`, toma `DATABASE_URL` del `.env`):
 uv run alembic upgrade head
 ```
 
-La base de test (`ledger_test`) usa su propia URL (`TEST_DATABASE_URL`, definida en el `Makefile`) y se migra con `make migrate-test`. Nunca cambies el `.env` para apuntar a `ledger_test`: un comando olvidado migraría la base equivocada.
+La base de test (`ledger_test`) usa su propia URL (`TEST_DATABASE_URL`, definida en el `Makefile`) y se migra sola al correr los tests de integración (`tests/integration/conftest.py`); `make migrate-test` la migra sin correr tests. Nunca cambies el `.env` para apuntar a `ledger_test`: un comando olvidado migraría la base equivocada.
 
 ## Tests
 
@@ -66,7 +66,7 @@ La base de test (`ledger_test`) usa su propia URL (`TEST_DATABASE_URL`, definida
 | `uv run pytest` | Unitarios. Los de integración se omiten si falta `TEST_DATABASE_URL` | No |
 | `make test-unit` | Solo `tests/unit` | No |
 | `make test-all` | Unitarios + integración (`pytest -v` con `TEST_DATABASE_URL` ya definida) | Sí |
-| `make migrate-test` | Migra `ledger_test` (no corre tests) | Sí |
+| `make migrate-test` | Migra `ledger_test` sin correr tests (opcional: `test-all` ya migra) | Sí |
 | `make typecheck` | `mypy --strict` sobre `src` y `tests` (config en `pyproject.toml`) | No |
 
 Ejecutá estos comandos desde `services/ledger-service/`. `make test-all` equivale a:
@@ -79,15 +79,14 @@ Para usar otra base: `make test-all TEST_DATABASE_URL=postgresql+asyncpg://...`.
 
 ### Preparación para `make test-all`
 
-`make` no hace estos pasos por vos. Hacelos una vez:
+`make` no levanta Postgres por vos:
 
 ```bash
 # Desde la raíz del repo: levantar Postgres (crea ledger y ledger_test al inicializar el volumen).
 docker compose up -d ledger-db
-
-# Desde services/ledger-service: crear las tablas en la base de test.
-make migrate-test
 ```
+
+Las tablas de `ledger_test` las crea la propia suite: `tests/integration/conftest.py` corre `alembic upgrade head` sobre `TEST_DATABASE_URL` antes del primer test de integración.
 
 `docker-compose.yml` crea `ledger_test` con el script `db/init-databases.sql`, que Postgres solo ejecuta con el volumen vacío. Si el volumen ya existía sin ella: `docker compose exec ledger-db createdb -U ledger ledger_test`.
 

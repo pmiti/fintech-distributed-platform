@@ -10,7 +10,8 @@
 -- - La imagen de Postgres solo ejecuta /docker-entrypoint-initdb.d con el volumen de
 --   datos vacío. Si payments-db ya existía, hay que crear la base a mano:
 --     docker compose exec payments-db createdb -U payments payments_test
--- - Este script solo crea la base; las tablas las crea Alembic (make migrate).
+-- - Este script solo crea la base; las tablas las crea Alembic al correr los tests de
+--   integración (tests/integration/conftest.py) o con make migrate-test.
 --
 -- Entrevista: "los tests de integración insertan filas, así que corren en una base
 -- aparte; el contenedor la crea solo y nadie apunta los tests a la base de desarrollo".

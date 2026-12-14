@@ -18,8 +18,8 @@ por eso hay tests contra Postgres real. Cada operación usa una sesión y transa
 nuevas, para leer lo que realmente quedó en la base y no la copia del identity map".
 
 CÓMO CORRERLOS (desde services/payments-service, con docker compose up -d payments-db)
-    make migrate-test
     make test-integration
+conftest.py migra payments_test antes del primer test.
 """
 
 import os

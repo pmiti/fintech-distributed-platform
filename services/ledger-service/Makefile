@@ -11,8 +11,8 @@
 # LIMITACIONES
 # - Ningún target levanta Postgres ni crea bases: se asume docker compose up -d
 #   ledger-db (que crea ledger y ledger_test al inicializar el volumen).
-# - test-all NO migra ledger_test: corré make migrate-test antes (o la primera vez
-#   que la crees).
+# - test-all no necesita migrate-test: tests/integration/conftest.py migra ledger_test
+#   antes del primer test. migrate-test sirve para migrarla sin correr tests.
 # - Requiere GNU make instalado (en Ubuntu/WSL: sudo apt install make).
 #
 # Entrevista: "pytest a secas corre solo lo unitario porque los de integración se
