@@ -3,12 +3,15 @@
 RESPONSABILIDAD (capa: domain)
 Representar "con este reference_id ya se aplicó este movimiento sobre esta cuenta".
 Es lo que permite a payments-service reintentar una llamada sin duplicar el
-débito o el crédito.
+débito o el crédito, y es el historial contable: todo movimiento aprobado tiene una
+LedgerOperation (reference_id obligatorio), así que el historial cuadra con el saldo.
 
 POO / SOLID
 - Value Object: @dataclass(frozen=True), igualdad por valor. matches() delega en
   esa igualdad: dos operaciones coinciden si tienen cuenta, tipo y monto iguales.
 - S: solo describe el movimiento y sabe compararse; guardarlo es del repositorio.
+- reference_id es un UUID obligatorio (no hay Optional): un movimiento sin identificar
+  no puede existir como LedgerOperation.
 - No usa Money a propósito: la moneda ya la fija la cuenta, y la tabla solo guarda
   el monto (NUMERIC). Es una limitación consciente, no un olvido.
 

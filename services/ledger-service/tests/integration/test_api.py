@@ -2,7 +2,8 @@
 
 RESPONSABILIDAD (tests de integración)
 Verificar de punta a punta persistencia, códigos HTTP, concurrencia,
-idempotencia por reference_id (tabla ledger_operations) y Correlation-ID. Se omiten si falta TEST_DATABASE_URL. Insertan filas: apuntar a
+idempotencia por reference_id (obligatorio; tabla ledger_operations), que el
+historial cuadre con el saldo y Correlation-ID. Se omiten si falta TEST_DATABASE_URL. Insertan filas: apuntar a
 una base descartable.
 
 POO / SOLID
@@ -28,11 +29,14 @@ import json
 import logging
 import os
 from collections.abc import AsyncIterator
+from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
 
 from src.api.main import create_app
 from src.infrastructure.config import Settings
@@ -45,13 +49,18 @@ pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="TEST_DATABASE_URL not 
 # ASGITransport llama a la app en memoria, sin abrir un servidor HTTP. No ejecuta el
 # lifespan, por eso el engine se cierra aquí a mano.
 @pytest.fixture
-async def client() -> AsyncIterator[AsyncClient]:
+async def app() -> AsyncIterator[FastAPI]:
     assert DATABASE_URL
-    app = create_app(Settings(database_url=DATABASE_URL))
+    application = create_app(Settings(database_url=DATABASE_URL))
+    yield application
+    await application.state.engine.dispose()
+
+
+@pytest.fixture
+async def client(app: FastAPI) -> AsyncIterator[AsyncClient]:
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as http:
         yield http
-    await app.state.engine.dispose()
 
 
 async def create_account(client: AsyncClient, currency: str = "USD") -> str:
@@ -69,9 +78,12 @@ async def operate(
     currency: str = "USD",
     reference_id: UUID | None = None,
 ) -> tuple[int, dict[str, Any]]:
-    body: dict[str, str] = {"amount": amount, "currency": currency}
-    if reference_id is not None:
-        body["reference_id"] = str(reference_id)
+    # reference_id es obligatorio: si el test no pasa uno, cada movimiento lleva el suyo.
+    body = {
+        "amount": amount,
+        "currency": currency,
+        "reference_id": str(reference_id or uuid4()),
+    }
     response = await client.post(f"/accounts/{account_id}/{operation}", json=body)
     return response.status_code, response.json()
 
@@ -148,7 +160,7 @@ async def test_invalid_operation_is_422(
     account_id = await create_account(client)
     response = await client.post(
         f"/accounts/{account_id}/credit",
-        json={"amount": amount, "currency": currency},
+        json={"amount": amount, "currency": currency, "reference_id": str(uuid4())},
     )
     assert response.status_code == 422, response.text
     assert await balance_of(client, account_id) == "0.00"
@@ -157,7 +169,7 @@ async def test_invalid_operation_is_422(
 async def test_raw_nan_literal_is_422(client: AsyncClient) -> None:
     response = await client.post(
         f"/accounts/{uuid4()}/credit",
-        content='{"amount": NaN, "currency": "USD"}',
+        content=f'{{"amount": NaN, "currency": "USD", "reference_id": "{uuid4()}"}}',
         headers={"Content-Type": "application/json"},
     )
     assert response.status_code == 422
@@ -293,3 +305,78 @@ async def test_invalid_reference_id_is_422(client: AsyncClient) -> None:
         json={"amount": "1.00", "currency": "USD", "reference_id": "not-a-uuid"},
     )
     assert response.status_code == 422
+
+
+# --- reference_id obligatorio ---------------------------------------------------
+# Sin reference_id (o con null) no se puede identificar el movimiento: 422 y el saldo
+# queda intacto. Antes de este cambio esa llamada se aceptaba y no dejaba historial.
+@pytest.mark.parametrize("operation", ["credit", "debit"])
+@pytest.mark.parametrize(
+    "extra", [{}, {"reference_id": None}], ids=["missing", "null"]
+)
+async def test_missing_reference_id_is_422(
+    client: AsyncClient, operation: str, extra: dict[str, None]
+) -> None:
+    account_id = await create_account(client)
+    await operate(client, account_id, "credit", "10.00")
+
+    response = await client.post(
+        f"/accounts/{account_id}/{operation}",
+        json={"amount": "1.00", "currency": "USD", **extra},
+    )
+
+    assert response.status_code == 422, response.text
+    assert [item["loc"] for item in response.json()["detail"]] == [["body", "reference_id"]]
+    assert await balance_of(client, account_id) == "10.00"
+
+
+# --- El historial cuadra con el saldo -----------------------------------------
+async def ledger_history(app: FastAPI, account_id: str) -> tuple[Decimal, Decimal, int]:
+    """(SUM(CREDIT) - SUM(DEBIT), accounts.balance, filas) leídos directo de la base."""
+    async with app.state.engine.connect() as connection:
+        history = (
+            await connection.execute(
+                text(
+                    "SELECT COALESCE(SUM(CASE WHEN operation_type = 'CREDIT' "
+                    "THEN amount ELSE -amount END), 0), COUNT(*) "
+                    "FROM ledger_operations WHERE account_id = :id"
+                ),
+                {"id": account_id},
+            )
+        ).one()
+        balance = (
+            await connection.execute(
+                text("SELECT balance FROM accounts WHERE id = :id"), {"id": account_id}
+            )
+        ).scalar_one()
+    return Decimal(history[0]), Decimal(balance), int(history[1])
+
+
+async def test_ledger_history_adds_up_to_account_balance(
+    app: FastAPI, client: AsyncClient
+) -> None:
+    account_id = await create_account(client)
+    retried = uuid4()
+
+    await operate(client, account_id, "credit", "100.00")
+    await operate(client, account_id, "credit", "50.25")
+    await operate(client, account_id, "debit", "30.10")
+    # Reintentos idénticos: no deben sumar otra fila ni mover el saldo.
+    await operate(client, account_id, "credit", "7.77", reference_id=retried)
+    await operate(client, account_id, "credit", "7.77", reference_id=retried)
+    # Rechazos: ni mueven el saldo ni dejan fila.
+    assert (await operate(client, account_id, "debit", "9999.00"))[0] == 409
+    assert (await operate(client, account_id, "credit", "1.00", reference_id=retried))[0] == 409
+    # Movimientos concurrentes: 10 créditos y 8 débitos distintos.
+    await asyncio.gather(
+        *(operate(client, account_id, "credit", "2.50") for _ in range(10)),
+        *(operate(client, account_id, "debit", "1.25") for _ in range(8)),
+    )
+
+    net, balance, rows = await ledger_history(app, account_id)
+
+    # 100 + 50.25 - 30.10 + 7.77 + 10 * 2.50 - 8 * 1.25 = 142.92
+    assert balance == Decimal("142.92")
+    assert net == balance  # SUM(CREDIT) - SUM(DEBIT) == accounts.balance, exacto
+    assert rows == 3 + 1 + 18  # una fila por movimiento aprobado, sin duplicados
+    assert await balance_of(client, account_id) == "142.92"

@@ -40,7 +40,10 @@ class CreateAccountRequest(BaseModel):
 
 
 class AmountOperationRequest(BaseModel):
-    """Body for credit and debit. Sign and zero checks belong to the domain."""
+    """Body for credit and debit. reference_id (UUID) is required and makes the call
+    idempotent: repeating it with the same data returns the account unchanged, and
+    reusing it with different data returns 409. Sign and zero checks belong to the
+    domain."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -56,9 +59,10 @@ class AmountOperationRequest(BaseModel):
         ),
     ]
     currency: CurrencyCode
-    # Opcional: con reference_id, reintentar la misma llamada no repite el movimiento;
-    # sin él, no hay deduplicación.
-    reference_id: UUID | None = None
+    # Obligatorio: identifica el movimiento. Reintentar la misma llamada con el mismo
+    # reference_id no repite el movimiento (200), y reutilizarlo con otros datos es 409.
+    # Si falta en el JSON, Pydantic responde 422. Cada movimiento nuevo lleva el suyo.
+    reference_id: UUID
 
     # mode="before": se ejecuta sobre el valor crudo, antes de convertirlo a Decimal.
     @field_validator("amount", mode="before")
