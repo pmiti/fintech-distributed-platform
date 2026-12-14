@@ -8,7 +8,7 @@ eso vive en los encabezados de cada archivo y en docker-compose.yml.
 POO/SOLID: no aplica.
 
 LIMITACIONES
-Cubre configuración local, migraciones, tests y chequeo de tipos. Falta la sección de despliegue.
+Cubre movimientos, configuración local, migraciones, tests y chequeo de tipos. Falta la sección de despliegue.
 
 Entrevista: "cada servicio documenta cómo se prueba y qué infraestructura necesita".
 -->
@@ -16,6 +16,26 @@ Entrevista: "cada servicio documenta cómo se prueba y qué infraestructura nece
 # ledger-service
 
 Servicio contable (cuentas y saldos). FastAPI + SQLAlchemy async + PostgreSQL.
+
+## Crédito y débito: `reference_id` obligatorio
+
+`POST /accounts/{account_id}/credit` y `POST /accounts/{account_id}/debit` exigen `reference_id` (UUID) en el body. Si falta (o es `null`), la respuesta es `422` y no se mueve el saldo. Cada movimiento nuevo lleva su propio `reference_id`:
+
+```bash
+ACCOUNT=$(curl -s -X POST localhost:8000/accounts -H 'Content-Type: application/json' -d '{"currency":"USD"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
+
+curl -s -X POST localhost:8000/accounts/$ACCOUNT/credit -H 'Content-Type: application/json' \
+  -d "{\"amount\":\"100.00\",\"currency\":\"USD\",\"reference_id\":\"$(python3 -c 'import uuid;print(uuid.uuid4())')\"}"
+```
+
+| Situación | Resultado |
+|---|---|
+| `reference_id` nuevo | Se aplica el movimiento y se graba una fila en `ledger_operations` (misma transacción que el saldo): `200` |
+| Mismo `reference_id`, misma cuenta, tipo, monto y moneda (reintento) | Devuelve la cuenta sin repetir el movimiento: `200` |
+| Mismo `reference_id` con otros datos | `409` (`IdempotencyConflictError`) |
+| Falta `reference_id` | `422` |
+
+Como todo movimiento aprobado deja su fila, para una cuenta creada con este contrato la suma de `CREDIT` menos la de `DEBIT` en `ledger_operations` es exactamente `accounts.balance` (lo verifica un test de integración). Las cuentas con movimientos hechos antes de volver obligatorio el campo no tienen el historial completo: para ellas esa igualdad no se cumple.
 
 ## Configuración y migraciones
 

@@ -18,11 +18,15 @@ invoca debe envolver cada llamada en "async with session_factory.begin()" (así 
 hace provide_session en api/main.py). Un worker que use session_factory() a secas
 nunca haría commit: las escrituras se perderían al cerrar la sesión y el bloqueo
 FOR UPDATE no tendría una transacción explícita que lo delimite.
-Idempotencia: credit/debit aceptan un reference_id opcional. Con reference_id, un
-reintento idéntico devuelve la cuenta sin volver a mover el saldo; si cambian
-cuenta, tipo o monto se lanza IdempotencyConflictError. Sin reference_id no hay
-deduplicación (compatibilidad). Límite: no hay historial de movimientos sin
-reference_id.
+Idempotencia y contabilidad: credit/debit exigen un reference_id (UUID). Si es nuevo,
+se aplica el movimiento y se graba una fila en ledger_operations en la MISMA
+transacción que el cambio de saldo; un reintento idéntico (misma cuenta, tipo, monto y
+moneda) devuelve la cuenta sin volver a mover el saldo; si cambia algo se lanza
+IdempotencyConflictError. Como no existe un movimiento sin reference_id, cada cambio
+de accounts.balance tiene su fila y, para una cuenta nueva (saldo inicial 0), la suma
+de CREDIT menos la de DEBIT en ledger_operations es igual a su saldo.
+Límite: las cuentas con movimientos anteriores a este cambio (sin reference_id) no
+tienen historial completo, así que esa igualdad no se cumple para ellas.
 """
 
 from uuid import UUID, uuid4
@@ -70,12 +74,12 @@ class AccountService:
     # (lost update). El servicio no hace commit: la transacción la controla quien lo
     # invoca.
     async def credit_account(
-        self, account_id: str, amount: Money, reference_id: UUID | None = None
+        self, account_id: str, amount: Money, reference_id: UUID
     ) -> Account:
         return await self._apply(account_id, amount, OperationType.CREDIT, reference_id)
 
     async def debit_account(
-        self, account_id: str, amount: Money, reference_id: UUID | None = None
+        self, account_id: str, amount: Money, reference_id: UUID
     ) -> Account:
         return await self._apply(account_id, amount, OperationType.DEBIT, reference_id)
 
@@ -84,7 +88,7 @@ class AccountService:
         account_id: str,
         amount: Money,
         operation_type: OperationType,
-        reference_id: UUID | None,
+        reference_id: UUID,
     ) -> Account:
         # Se bloquea la cuenta ANTES de consultar la operación: dos reintentos
         # simultáneos sobre la misma cuenta se serializan y el segundo ya ve la
@@ -92,26 +96,21 @@ class AccountService:
         # sobre cuentas distintas chocan en el UNIQUE de la base (error 500, sin
         # efectos parciales por el rollback), no en este chequeo.
         account = await self._load(account_id, for_update=True)
-        operation = (
-            None
-            if reference_id is None
-            else LedgerOperation(reference_id, account_id, operation_type, amount.amount)
-        )
-        if operation is not None:
-            existing = await self._reader.get_operation(operation.reference_id)
-            if existing is not None:
-                # La moneda no se guarda en la operación: se valida contra la cuenta.
-                if not existing.matches(operation) or account.currency != amount.currency:
-                    raise IdempotencyConflictError(
-                        f"reference_id {operation.reference_id} was already used "
-                        "with different parameters"
-                    )
-                return account  # reintento idéntico: no se toca el saldo
+        operation = LedgerOperation(reference_id, account_id, operation_type, amount.amount)
+        existing = await self._reader.get_operation(reference_id)
+        if existing is not None:
+            # La moneda no se guarda en la operación: se valida contra la cuenta.
+            if not existing.matches(operation) or account.currency != amount.currency:
+                raise IdempotencyConflictError(
+                    f"reference_id {reference_id} was already used "
+                    "with different parameters"
+                )
+            return account  # reintento idéntico: no se toca el saldo
         if operation_type is OperationType.CREDIT:
             account.credit(amount)
         else:
             account.debit(amount)
+        # Saldo y operación se graban juntos: si algo falla, el rollback revierte ambos.
         await self._writer.save(account)
-        if operation is not None:
-            await self._writer.record_operation(operation)
+        await self._writer.record_operation(operation)
         return account

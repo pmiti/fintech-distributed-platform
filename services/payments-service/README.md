@@ -78,12 +78,13 @@ make run    # http://127.0.0.1:8002/docs
 
 ### Probar el flujo completo
 
-Con `docker compose up -d --build` hecho, desde cualquier carpeta. Crea dos cuentas en el ledger, fondea la primera y paga 30.00:
+Con `docker compose up -d --build` hecho, desde cualquier carpeta. Crea dos cuentas en el ledger, fondea la primera (el ledger exige un `reference_id` único por movimiento) y paga 30.00:
 
 ```bash
 A=$(curl -s -X POST localhost:8000/accounts -H 'Content-Type: application/json' -d '{"currency":"USD"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
 B=$(curl -s -X POST localhost:8000/accounts -H 'Content-Type: application/json' -d '{"currency":"USD"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
-curl -s -X POST localhost:8000/accounts/$A/credit -H 'Content-Type: application/json' -d '{"amount":"100.00","currency":"USD"}'
+curl -s -X POST localhost:8000/accounts/$A/credit -H 'Content-Type: application/json' \
+  -d "{\"amount\":\"100.00\",\"currency\":\"USD\",\"reference_id\":\"$(python3 -c 'import uuid;print(uuid.uuid4())')\"}"
 
 curl -i -X POST localhost:8002/api/v1/payments \
   -H 'Content-Type: application/json' -H 'Idempotency-Key: demo-1' -H 'X-Correlation-ID: demo-trace' \
