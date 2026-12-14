@@ -20,9 +20,10 @@ Límites honestos:
    concurrencia; eso lo cubre PostgresPaymentRepository (UNIQUE en la base) y sus
    tests de integración.
 2. FakeLedgerGateway no lleva saldos ni reglas del ledger real (fondos, cuentas
-   inactivas): solo registra llamadas y falla cuando se le pide. Si un fallo debe
-   ocurrir en la compensación se infiere así: un crédito a una cuenta que esa misma
-   referencia ya debitó es una compensación.
+   inactivas) ni deduplica por reference_id: solo registra llamadas y falla cuando
+   se le pide. Si un fallo debe ocurrir en la compensación se infiere así: un
+   crédito a una cuenta que este fake ya debitó es una compensación (origen y
+   destino de un pago siempre son distintos, y cada paso usa su propio reference_id).
 """
 
 from dataclasses import dataclass
@@ -96,19 +97,19 @@ class FakeLedgerGateway:
         self._fail_credit = fail_credit
         self._fail_compensation = fail_compensation
         self.calls: list[LedgerCall] = []
-        # (referencia, cuenta) ya debitadas con éxito: sirve para reconocer una
-        # compensación (un crédito de vuelta a la cuenta que se debitó).
-        self._debited: set[tuple[UUID, UUID]] = set()
+        # Cuentas ya debitadas con éxito: sirve para reconocer una compensación (un
+        # crédito de vuelta a la cuenta que se debitó).
+        self._debited: set[UUID] = set()
 
     async def debit(self, account_id: UUID, amount: Money, reference_id: UUID) -> None:
         self.calls.append(LedgerCall("debit", account_id, amount, reference_id))
         if self._fail_debit:
             raise LedgerOperationError(f"Debit failed for account {account_id}")
-        self._debited.add((reference_id, account_id))
+        self._debited.add(account_id)
 
     async def credit(self, account_id: UUID, amount: Money, reference_id: UUID) -> None:
         self.calls.append(LedgerCall("credit", account_id, amount, reference_id))
-        is_compensation = (reference_id, account_id) in self._debited
+        is_compensation = account_id in self._debited
         if is_compensation and self._fail_compensation:
             raise LedgerOperationError(f"Compensation failed for account {account_id}")
         if not is_compensation and self._fail_credit:

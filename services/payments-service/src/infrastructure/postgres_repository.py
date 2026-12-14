@@ -16,24 +16,34 @@ POO / SOLID
 EN LA ENTREVISTA
 - Nunca hace commit: la transacción es de quien lo invoca (unidad de trabajo). save()
   hace flush() para que un error de la base, como la violación del UNIQUE de
-  idempotency_key (IntegrityError), salte ahí y no en un commit lejano.
+  idempotency_key, salte ahí y no en un commit lejano.
 - save() usa merge(): INSERT si el id no existe y UPDATE si existe. Devuelve una
   entidad nueva en cada lectura: mutar un Payment sin llamar a save() no se persiste.
 - Idempotencia: get_by_idempotency_key() es el chequeo previo (camino feliz); el
   UNIQUE es la red de seguridad cuando dos requests con la misma clave compiten.
-Límites: save() no maneja ese IntegrityError (quien orquesta decide si relee el pago
-existente); no hay bloqueo optimista, así que dos escrituras concurrentes del mismo
-pago gana la última.
+- Traducción de errores: la violación UNIQUE (SQLSTATE 23505) se convierte en
+  DuplicateIdempotencyKeyError, para que la capa api no dependa de SQLAlchemy. Quien
+  orquesta decide qué hacer (la api reintenta en una transacción nueva y devuelve el
+  pago ganador). Tras ese error la transacción de PostgreSQL queda abortada: hay que
+  hacer rollback, no seguir usando la sesión.
+Límites: no hay bloqueo optimista, así que si dos escrituras concurrentes tocan el
+mismo pago gana la última.
 """
 
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domain.entities import Payment, PaymentStatus
+from src.domain.exceptions import DuplicateIdempotencyKeyError
 from src.domain.value_objects import Money
 from src.infrastructure.models import PaymentModel
+
+
+# Código SQLSTATE estándar de PostgreSQL para una violación de restricción UNIQUE.
+_UNIQUE_VIOLATION = "23505"
 
 
 class PostgresPaymentRepository:
@@ -58,7 +68,16 @@ class PostgresPaymentRepository:
     async def save(self, payment: Payment) -> None:
         # merge() decide entre INSERT y UPDATE según la clave primaria.
         await self._session.merge(self._to_model(payment))
-        await self._session.flush()  # envía el SQL ya, sin commit: los errores saltan aquí
+        try:
+            await self._session.flush()  # envía el SQL ya, sin commit: los errores saltan aquí
+        except IntegrityError as error:
+            # 23505 = unique_violation. Otras violaciones (p. ej. NOT NULL) son bugs y
+            # se propagan sin traducir.
+            if getattr(error.orig, "sqlstate", None) == _UNIQUE_VIOLATION:
+                raise DuplicateIdempotencyKeyError(
+                    f"Idempotency key {payment.idempotency_key!r} is already in use"
+                ) from error
+            raise
 
     @staticmethod
     def _to_entity(model: PaymentModel) -> Payment:

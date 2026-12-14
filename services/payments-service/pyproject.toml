@@ -2,9 +2,10 @@
 # Responsabilidad: declarar la versión de Python, las dependencias, pytest y mypy.
 # POO/SOLID: no aplica POO. Cada servicio declara sus propias dependencias.
 # Entrevista: "uv.lock fija las versiones exactas, para builds reproducibles".
-# Dominio y aplicación son Python puro (sin dependencias). Las de runtime son solo de
-# infraestructura: SQLAlchemy + asyncpg (persistencia), Alembic (migraciones) y
-# pydantic-settings (configuración 12-Factor). FastAPI y httpx llegan en el Paso 2B.2.
+# Dominio y aplicación son Python puro (sin dependencias). Las de runtime son de
+# infraestructura y api: SQLAlchemy + asyncpg (persistencia), Alembic (migraciones),
+# pydantic-settings (configuración 12-Factor), FastAPI + uvicorn (capa web) y httpx
+# (cliente HTTP hacia el ledger-service; en los tests también da AsyncClient).
 # uv.lock lo genera uv y no se comenta ni edita a mano.
 
 [project]
@@ -16,8 +17,11 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.1",
     "asyncpg>=0.32.0",
+    "fastapi>=0.168.0",
+    "httpx>=0.29.0",
     "pydantic-settings>=2.16.4",
     "sqlalchemy[asyncio]>=2.1.10",
+    "uvicorn[standard]>=0.56.0",
 ]
 
 # Dependencias de desarrollo: la imagen de producción las excluirá (--no-dev).

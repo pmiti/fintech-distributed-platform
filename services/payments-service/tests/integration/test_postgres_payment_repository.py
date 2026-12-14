@@ -3,7 +3,7 @@
 RESPONSABILIDAD (tests de integración)
 Verificar que el repositorio persiste y recupera pagos de verdad: ida y vuelta de
 todos los campos, transiciones de estado, aislamiento de mutaciones no guardadas y
-la restricción UNIQUE de idempotency_key. Se omiten si falta TEST_DATABASE_URL.
+la restricción UNIQUE de idempotency_key (traducida a DuplicateIdempotencyKeyError). Se omiten si falta TEST_DATABASE_URL.
 Borran y insertan filas: apuntar SIEMPRE a una base descartable (payments_test).
 
 POO / SOLID
@@ -29,11 +29,11 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from src.config import Settings
 from src.domain.entities import Payment, PaymentStatus
+from src.domain.exceptions import DuplicateIdempotencyKeyError
 from src.domain.repositories import PaymentRepository
 from src.domain.value_objects import Money
 from src.infrastructure.database import create_engine, create_session_factory
@@ -200,7 +200,7 @@ async def test_duplicate_idempotency_key_violates_unique_constraint(
     second = new_payment("same-key")  # otro id, misma clave
     await save(session_factory, first)
 
-    with pytest.raises(IntegrityError):
+    with pytest.raises(DuplicateIdempotencyKeyError):
         await save(session_factory, second)
 
     # El rollback dejó intacto el primer pago y no se insertó el segundo.

@@ -3,7 +3,7 @@
 RESPONSABILIDAD (tests unitarios de aplicación)
 Cubren: camino feliz, reintento idempotente (sin tocar el ledger), conflicto de
 idempotencia, fallo en débito, fallo en crédito con compensación exitosa, fallo en
-compensación, entradas inválidas (no se guarda ni se llama al ledger), consulta de un
+compensación, reference_id determinístico por paso, entradas inválidas (no se guarda ni se llama al ledger), consulta de un
 pago y que el repositorio en memoria no comparte referencias.
 
 POO / SOLID
@@ -23,11 +23,15 @@ CÓMO CORRERLOS (desde services/payments-service)
 """
 
 from decimal import Decimal
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 import pytest
 
-from src.application.use_cases import CreatePaymentUseCase, GetPaymentUseCase
+from src.application.use_cases import (
+    CreatePaymentResult,
+    CreatePaymentUseCase,
+    GetPaymentUseCase,
+)
 from src.domain.entities import Payment, PaymentStatus
 from src.domain.exceptions import (
     IdempotencyConflictError,
@@ -58,6 +62,16 @@ def build(repo: PaymentRepository, ledger: LedgerGateway) -> CreatePaymentUseCas
     return CreatePaymentUseCase(repo, ledger)
 
 
+async def pay_result(
+    use_case: CreatePaymentUseCase,
+    key: str = "key-1",
+    source: UUID = SOURCE,
+    destination: UUID = DESTINATION,
+    amount: Money = AMOUNT,
+) -> CreatePaymentResult:
+    return await use_case.execute(key, source, destination, amount)
+
+
 async def pay(
     use_case: CreatePaymentUseCase,
     key: str = "key-1",
@@ -65,11 +79,13 @@ async def pay(
     destination: UUID = DESTINATION,
     amount: Money = AMOUNT,
 ) -> Payment:
-    return await use_case.execute(key, source, destination, amount)
+    return (await pay_result(use_case, key, source, destination, amount)).payment
 
 
-def call(operation: str, account: UUID, payment: Payment) -> LedgerCall:
-    return LedgerCall(operation, account, payment.amount, payment.id)
+# step: "debit", "credit" o "compensate". Se recalcula con uuid5 a propósito: el test
+# fija el contrato (qué reference_id recibe el ledger en cada paso), no repite el código.
+def call(operation: str, account: UUID, payment: Payment, step: str) -> LedgerCall:
+    return LedgerCall(operation, account, payment.amount, uuid5(payment.id, step))
 
 
 # --- Camino feliz --------------------------------------------------------------
@@ -80,8 +96,8 @@ async def test_happy_path_completes_and_moves_money_once(repo: PaymentRepository
     assert payment.status is PaymentStatus.COMPLETED
     assert payment.failure_reason is None
     assert ledger.calls == [
-        call("debit", SOURCE, payment),
-        call("credit", DESTINATION, payment),
+        call("debit", SOURCE, payment, "debit"),
+        call("credit", DESTINATION, payment, "credit"),
     ]
 
 
@@ -92,7 +108,35 @@ async def test_completed_payment_is_persisted(repo: PaymentRepository) -> None:
     assert stored.status is PaymentStatus.COMPLETED
 
 
+async def test_each_saga_step_uses_a_distinct_deterministic_reference_id(
+    repo: PaymentRepository,
+) -> None:
+    ledger = FakeLedgerGateway(fail_credit=True)
+    payment = await pay(build(repo, ledger))
+
+    references = [ledger_call.reference_id for ledger_call in ledger.calls]
+    assert len(set(references)) == 3  # débito, crédito y compensación no colisionan
+    assert payment.id not in references  # ninguno reutiliza el id del pago
+    assert references == [
+        uuid5(payment.id, "debit"),
+        uuid5(payment.id, "credit"),
+        uuid5(payment.id, "compensate"),
+    ]
+
+
 # --- Idempotencia --------------------------------------------------------------
+async def test_result_tells_created_payment_from_idempotent_replay(
+    repo: PaymentRepository,
+) -> None:
+    use_case = build(repo, FakeLedgerGateway())
+    first = await pay_result(use_case)
+    second = await pay_result(use_case)
+
+    assert first.created is True
+    assert second.created is False
+    assert second.payment.id == first.payment.id
+
+
 async def test_retry_with_same_data_returns_same_payment_without_ledger_calls(
     repo: PaymentRepository,
 ) -> None:
@@ -166,7 +210,7 @@ async def test_debit_failure_marks_failed_and_never_credits(
     assert payment.status is PaymentStatus.FAILED
     assert payment.failure_reason is not None
     assert "Debit failed" in payment.failure_reason
-    assert ledger.calls == [call("debit", SOURCE, payment)]  # nada que compensar
+    assert ledger.calls == [call("debit", SOURCE, payment, "debit")]  # nada que compensar
     stored = await repo.get_by_id(payment.id)
     assert stored is not None
     assert stored.status is PaymentStatus.FAILED
@@ -183,9 +227,9 @@ async def test_credit_failure_is_compensated_by_refunding_the_source(
     assert payment.failure_reason is not None
     assert "Credit failed" in payment.failure_reason
     assert ledger.calls == [
-        call("debit", SOURCE, payment),
-        call("credit", DESTINATION, payment),  # el que falló
-        call("credit", SOURCE, payment),  # la compensación
+        call("debit", SOURCE, payment, "debit"),
+        call("credit", DESTINATION, payment, "credit"),  # el que falló
+        call("credit", SOURCE, payment, "compensate"),  # la compensación
     ]
     stored = await repo.get_by_id(payment.id)
     assert stored is not None

@@ -8,17 +8,33 @@ encabezados de cada archivo y en docker-compose.yml.
 POO/SOLID: no aplica.
 
 LIMITACIONES
-Cubre configuración local, migraciones, tests y chequeo de tipos. Aún no hay API HTTP,
-cliente del ledger (HttpLedgerGateway) ni contenedor del servicio: llegan en el
-Paso 2B.2. Falta la sección de despliegue.
+Cubre endpoints, configuración local, migraciones, ejecución, tests y chequeo de tipos.
+Falta la sección de despliegue. Redis (idempotencia rápida/broker) y la recuperación de
+pagos PENDING huérfanos están pendientes; ver "Limitaciones conocidas".
 
 Entrevista: "cada servicio documenta cómo se prueba y qué infraestructura necesita".
 -->
 
 # payments-service
 
-Orquestador de pagos entre cuentas del ledger (saga con compensación). Hoy: dominio,
-casos de uso y persistencia en PostgreSQL (SQLAlchemy async + Alembic).
+Orquestador de pagos entre cuentas del ledger (saga con compensación). FastAPI +
+SQLAlchemy async + PostgreSQL, y un cliente HTTP (`httpx`) hacia `ledger-service`.
+
+## Endpoints
+
+Puerto `8002` en el host (`http://127.0.0.1:8002/docs` para la documentación interactiva).
+
+| Método y ruta | Descripción | Respuestas |
+|---|---|---|
+| `POST /api/v1/payments` | Crea un pago y ejecuta la saga. Header obligatorio `Idempotency-Key` (1–255 caracteres) | `201` pago nuevo (aunque quede `FAILED`, `COMPENSATED` o `COMPENSATION_FAILED`: la orden existe, el resultado está en `status`); `200` reintento idempotente (mismos datos, sin tocar el ledger); `409` misma clave con datos distintos; `422` entrada inválida o clave ausente/vacía |
+| `GET /api/v1/payments/{payment_id}` | Consulta un pago | `200`; `404` no existe; `422` id mal formado |
+| `GET /health` | Estado del servicio y de `payments-db` (no consulta al ledger) | `200`; `503` si la base no responde |
+
+Body de `POST /api/v1/payments`: `source_account_id` y `destination_account_id` (UUID), `amount` (string con hasta 2 decimales, p. ej. `"30.00"`) y `currency` (por defecto `USD`). Los montos viajan siempre como string.
+
+Cada request acepta `X-Correlation-ID` (si falta se genera uno) y lo devuelve en la respuesta; el servicio lo reenvía al ledger, así que se puede seguir un pago en los logs JSON de ambos servicios.
+
+Cómo se llama al ledger: `POST /accounts/{id}/debit` y `POST /accounts/{id}/credit`, con `reference_id` determinístico por paso (`uuid5(payment.id, "debit" | "credit" | "compensate")`). Así el ledger no repite un movimiento si se reintenta el paso, y el débito y la compensación nunca colisionan.
 
 ## Configuración y migraciones
 
@@ -33,7 +49,7 @@ cp .env.example .env
 
 - `.env.example` se versiona (sin secretos reales); `.env` está en `.gitignore`.
 - El `.env` apunta a la base `payments` (desarrollo, puerto `5434`). Una variable de entorno real tiene prioridad sobre el `.env`.
-- `LEDGER_SERVICE_URL`, `LEDGER_TIMEOUT_SECONDS` y `LOG_LEVEL` tienen valor por defecto; se definen solo para cambiarlos (el ledger se usa desde el Paso 2B.2).
+- `LEDGER_SERVICE_URL` (en el `.env.example`: `http://127.0.0.1:8000`, el ledger publicado por compose) es la URL del ledger. `LEDGER_TIMEOUT_SECONDS` (5.0), `LOG_LEVEL` (`INFO`) y `SERVICE_NAME` tienen valor por defecto; se definen solo para cambiarlos.
 - En producción/CI no hay `.env`: las variables las inyecta la plataforma.
 
 Migrar la base de desarrollo (`payments`, toma `DATABASE_URL` del `.env`):
@@ -46,13 +62,51 @@ La base de test (`payments_test`) usa su propia URL (`TEST_DATABASE_URL`, defini
 
 `docker-compose.yml` crea `payments` y `payments_test` al inicializar el volumen de `payments-db` (script `db/init-databases.sql`). Si el volumen ya existía sin ella: `docker compose exec payments-db createdb -U payments payments_test`.
 
+## Ejecutar
+
+Con Docker (desde la raíz del repo; levanta ambas bases, el ledger y los pagos, y migra solo):
+
+```bash
+docker compose up -d --build
+```
+
+Local, con recarga automática (desde `services/payments-service/`; necesita `.env`, `payments-db` migrada y el ledger arriba en `LEDGER_SERVICE_URL`):
+
+```bash
+make run    # http://127.0.0.1:8002/docs
+```
+
+### Probar el flujo completo
+
+Con `docker compose up -d --build` hecho, desde cualquier carpeta. Crea dos cuentas en el ledger, fondea la primera y paga 30.00:
+
+```bash
+A=$(curl -s -X POST localhost:8000/accounts -H 'Content-Type: application/json' -d '{"currency":"USD"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
+B=$(curl -s -X POST localhost:8000/accounts -H 'Content-Type: application/json' -d '{"currency":"USD"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
+curl -s -X POST localhost:8000/accounts/$A/credit -H 'Content-Type: application/json' -d '{"amount":"100.00","currency":"USD"}'
+
+curl -i -X POST localhost:8002/api/v1/payments \
+  -H 'Content-Type: application/json' -H 'Idempotency-Key: demo-1' -H 'X-Correlation-ID: demo-trace' \
+  -d "{\"source_account_id\":\"$A\",\"destination_account_id\":\"$B\",\"amount\":\"30.00\"}"
+```
+
+Resultado esperado: `201` con `"status":"COMPLETED"`. Repetir el mismo `curl` devuelve `200` y el mismo pago, sin mover dinero otra vez. `curl localhost:8000/accounts/$A` muestra saldo `70.00` y la cuenta `$B`, `30.00`. Un monto mayor al saldo da `201` con `"status":"FAILED"` (el ledger rechazó el débito). Para ver la traza: `docker compose logs ledger-service payments-service | grep demo-trace`.
+
+## Limitaciones conocidas
+
+- Toda la saga corre en una sola transacción de PostgreSQL: la conexión queda abierta mientras se llama al ledger, y si el proceso cae a mitad de la saga el rollback borra el pago `PENDING`. Un débito ya aplicado en el ledger quedaría sin rastro local. Pendiente: confirmar el `PENDING` antes de llamar al ledger y un job de recuperación.
+- Sin reintentos ni circuit breaker hacia el ledger: un timeout cuenta como fallo del paso.
+- Dos requests simultáneos con la misma `Idempotency-Key` se resuelven con el `UNIQUE` de la base: uno crea el pago y los demás reciben `200` (o `409` si los datos difieren). Nunca `500`.
+- El ledger responde en `/accounts/...` (sin `/api/v1`); payments sí usa `/api/v1/payments`.
+
 ## Tests
 
 | Comando | Qué corre | Necesita Postgres |
 |---|---|---|
 | `uv run pytest` | Unitarios. Los de integración se omiten si falta `TEST_DATABASE_URL` | No |
 | `make test-unit` | Solo `tests/unit` | No |
-| `make test-integration` | Solo `tests/integration`, con `TEST_DATABASE_URL` → `payments_test` | Sí |
+| `make test-integration` | Solo `tests/integration` (repositorio y API contra `payments_test` real; el cliente del ledger contra un `httpx.MockTransport`), con `TEST_DATABASE_URL` | Sí |
+| `make run` | Arranca la API en `:8002` con recarga | Sí (`payments-db`) |
 | `make test-all` | `test-unit` + `test-integration` | Sí |
 | `make migrate` / `make migrate-test` | Migra `payments` (vía `.env`) / `payments_test` | Sí |
 | `make typecheck` | `mypy --strict` sobre `src` y `tests` (config en `pyproject.toml`) | No |

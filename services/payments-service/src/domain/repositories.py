@@ -19,10 +19,11 @@ EN LA ENTREVISTA
 "Protocol es duck typing verificable por mypy (make typecheck lo ejecuta). En
 ejecución Python no comprueba nada; con ABC exigiría herencia explícita. Elegí
 Protocol para que los adaptadores no dependan de una clase base".
-Nota: LedgerGateway lanza LedgerOperationError ante cualquier fallo del ledger. Las
-operaciones aún no son idempotentes en el ledger: reference_id viaja para que se
-pueda deduplicar más adelante, pero hoy un reintento aplicaría el movimiento dos
-veces.
+Nota: LedgerGateway lanza LedgerOperationError ante cualquier fallo del ledger. El
+ledger-service deduplica por reference_id (UNIQUE): quien llama debe enviar un
+reference_id determinístico por paso para que un reintento no repita el movimiento
+(ver CreatePaymentUseCase). PaymentRepository.save() lanza
+DuplicateIdempotencyKeyError si otra transacción ya guardó esa clave.
 """
 
 from typing import Protocol
@@ -43,7 +44,10 @@ class PaymentRepository(Protocol):
         ...
 
     async def save(self, payment: Payment) -> None:
-        """Inserta o actualiza el pago."""
+        """Inserta o actualiza el pago.
+
+        Lanza DuplicateIdempotencyKeyError si otro pago ya usa su clave.
+        """
         ...
 
 

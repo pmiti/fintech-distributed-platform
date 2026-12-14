@@ -16,6 +16,9 @@ distingue un error de negocio de un bug, y la segunda acoplaría el dominio al
 framework web".
 Nota: LedgerOperationError representa que el ledger rechazó o no pudo ejecutar una
 operación; es el único error que la saga captura para decidir (FAILED o compensar).
+DuplicateIdempotencyKeyError la lanza el repositorio cuando la base rechaza la clave
+repetida (UNIQUE); no tiene código HTTP propio porque la capa api la maneja
+reintentando el request (ver routes.py).
 InvalidIdempotencyKeyError no estaba en la lista original: se agregó porque una
 clave vacía no es ni un monto inválido ni un conflicto de idempotencia.
 """
@@ -47,6 +50,10 @@ class PaymentNotFoundError(DomainError):
 
 class IdempotencyConflictError(DomainError):
     """La clave de idempotencia ya se usó con parámetros distintos."""
+
+
+class DuplicateIdempotencyKeyError(DomainError):
+    """Otro pago ya guardó esa clave de idempotencia (carrera entre dos requests)."""
 
 
 class LedgerOperationError(DomainError):

@@ -4,8 +4,8 @@
 # ARQUITECTURA GENERAL (monorepo)
 # - ledger-service: core contable. PostgreSQL (ACID estricto). [implementado]
 # - payments-service: orquestador de transferencias. PostgreSQL + Redis
-#   (idempotencia y broker). [parcial: dominio, casos de uso y persistencia en
-#   PostgreSQL (payments-db); API HTTP y contenedor del servicio pendientes]
+#   (idempotencia y broker). [implementado con PostgreSQL y HTTP hacia el ledger;
+#   Redis pendiente]
 # - audit-worker: consumidor asíncrono Celery + MongoDB (persistencia políglota)
 #   + LocalStack S3. [pendiente]
 # - qa-suite: control de calidad (Pytest, JSON Schema, Playwright). [pendiente]
@@ -13,16 +13,20 @@
 # HOJA DE RUTA
 # - Hecho en ledger-service: POO y SOLID (mapa en src/api/main.py),
 #   X-Correlation-ID y migraciones con Alembic.
-# - Pendiente: entidad Transfer (payments-service), Idempotency-Key en Redis y
-#   autenticación JWT.
+# - Hecho en payments-service: pago idempotente (Idempotency-Key en PostgreSQL con
+#   UNIQUE), saga con compensación y llamadas HTTP al ledger con reference_id
+#   determinístico y X-Correlation-ID propagado.
+# - Pendiente: Redis (idempotencia rápida y broker), recuperación de pagos PENDING
+#   huérfanos y autenticación JWT.
 #
 # POO/SOLID: no aplica POO. S: un contenedor por responsabilidad (base y API).
 # Entrevista: "cada servicio es dueño de su base; el entorno se levanta igual en
 # cualquier máquina".
 #
 # COMANDOS (desde la raíz)
-#   docker compose up -d --build      (API en http://127.0.0.1:8000/docs)
-#   docker compose logs -f ledger-service
+#   docker compose up -d --build      (ledger: http://127.0.0.1:8000/docs,
+#                                      payments: http://127.0.0.1:8002/docs)
+#   docker compose logs -f ledger-service payments-service
 #   docker compose down               (con -v además BORRA los datos)
 
 services:
@@ -86,6 +90,39 @@ services:
     # contenedor exista.
     depends_on:
       ledger-db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  payments-service:
+    build: ./services/payments-service
+    environment:
+      DATABASE_URL: postgresql+asyncpg://payments:${PAYMENTS_DB_PASSWORD:-payments_dev_password}@payments-db:5432/payments
+      # Dentro de la red de compose se usa el nombre del servicio y su puerto interno.
+      LEDGER_SERVICE_URL: http://ledger-service:8000
+      SERVICE_NAME: payments-service
+      LOG_LEVEL: INFO
+    # Igual que el ledger: migra y luego exec, para que uvicorn sea PID 1.
+    command:
+      - sh
+      - -c
+      - >-
+        alembic upgrade head &&
+        exec uvicorn --factory src.api.main:create_app
+        --host 0.0.0.0 --port 8000 --no-access-log
+    ports:
+      - "127.0.0.1:8002:8000"
+    depends_on:
+      payments-db:
+        condition: service_healthy
+      ledger-service:
         condition: service_healthy
     healthcheck:
       test:

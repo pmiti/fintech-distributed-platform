@@ -15,8 +15,8 @@ EN LA ENTREVISTA
 "Es la práctica 12-factor: la configuración viene del entorno y no hay credenciales
 en el código. Si falta DATABASE_URL, el proceso falla al arrancar (fail fast) en
 lugar de conectarse a una base equivocada".
-Pendiente: ledger_service_url y ledger_timeout_seconds aún no los usa nadie; los
-consumirá HttpLedgerGateway en el Paso 2B.2.
+ledger_service_url y ledger_timeout_seconds los consume el composition root
+(src/api/main.py) para construir el httpx.AsyncClient de HttpLedgerGateway.
 """
 
 from functools import lru_cache
@@ -31,8 +31,10 @@ class Settings(BaseSettings):
 
     # Sin valor por defecto a propósito: mejor fallar que usar otra base sin avisar.
     database_url: str  # postgresql+asyncpg://user:password@host:port/dbname
+    service_name: str = "payments-service"
     ledger_service_url: str = "http://localhost:8001"
     ledger_timeout_seconds: float = 5.0
+    health_check_timeout_seconds: float = 2.0
     # Literal: un nivel inválido (p. ej. "VERBOSE") falla al arrancar, no en el log.
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 

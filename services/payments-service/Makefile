@@ -1,19 +1,23 @@
 # Atajos de desarrollo del payments-service (entorno: automatización de comandos).
 #
 # RESPONSABILIDAD
-# Dar nombres cortos a los comandos de test, migración y chequeo de tipos, para no
-# escribir a mano las URLs de las bases. No contiene lógica de negocio ni modifica los
+# Dar nombres cortos a los comandos de test, migración, ejecución local y chequeo de
+# tipos, para no escribir a mano las URLs de las bases. No contiene lógica de negocio ni modifica los
 # tests.
 #
 # POO/SOLID: no aplica POO. S: cada target hace una sola cosa (test-unit no toca la
-# base; test-integration la usa; test-all encadena ambos; migrate solo migra;
-# typecheck solo analiza el código, sin ejecutarlo).
+# base; test-integration la usa; test-all encadena ambos; migrate solo migra; run solo
+# arranca la API; typecheck solo analiza el código, sin ejecutarlo).
 #
 # LIMITACIONES
 # - Ningún target levanta Postgres ni crea bases: se asume docker compose up -d
 #   payments-db (que crea payments y payments_test al inicializar el volumen).
 # - test-integration NO migra payments_test: corré make migrate-test antes (o la
 #   primera vez que la crees). make migrate migra solo la base de desarrollo.
+# - run necesita payments-db migrada (make migrate) y un .env (ver README). La
+#   llamada al ledger-service solo funciona si éste está levantado (LEDGER_SERVICE_URL).
+# - No hay target lint: el proyecto no configura un linter; el chequeo estático es
+#   typecheck (mypy --strict).
 # - Requiere GNU make instalado (en Ubuntu/WSL: sudo apt install make).
 #
 # Entrevista: "los mismos nombres de target en todos los servicios: quien conoce uno,
@@ -26,7 +30,7 @@ TEST_DATABASE_URL ?= postgresql+asyncpg://payments:payments_dev_password@127.0.0
 
 # Son nombres de tarea, no archivos: sin esto, un archivo llamado "test-all" haría
 # que make considere el target como ya construido.
-.PHONY: test-unit test-integration test-all migrate migrate-test typecheck
+.PHONY: test-unit test-integration test-all migrate migrate-test run typecheck
 
 # Se limita a tests/unit para que sea unitario aunque tengas TEST_DATABASE_URL
 # exportada en tu shell.
@@ -47,6 +51,13 @@ migrate:
 # olvidado no migra la base equivocada.
 migrate-test:
 	DATABASE_URL=$(TEST_DATABASE_URL) uv run alembic upgrade head
+
+# --factory: uvicorn llama a create_app() para construir la app, así importar el módulo
+# no exige variables de entorno (igual que ledger-service y su Dockerfile). --reload
+# reinicia el servidor al guardar cambios: solo para desarrollo. El puerto 8002 es el
+# mismo que publica docker compose, para que no choque con el ledger (8000).
+run:
+	uv run uvicorn --factory src.api.main:create_app --reload --port 8002
 
 # Análisis estático con mypy (config en [tool.mypy] de pyproject.toml). Es lo que
 # verifica que los fakes y repositorios cumplan los Protocol: Python no lo comprueba

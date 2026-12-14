@@ -1,4 +1,4 @@
-"""Casos de uso de pagos (CreatePaymentUseCase y GetPaymentUseCase).
+"""Casos de uso de pagos (CreatePaymentUseCase y GetPaymentUseCase) y su agrupación.
 
 RESPONSABILIDAD (capa: application)
 Crear un pago de forma idempotente y orquestar la saga contra el ledger (débito,
@@ -10,6 +10,8 @@ POO / SOLID
 - S: un caso de uso por clase y por operación; las reglas de transición viven en
   Payment y las de monto en Money, aquí solo se decide el orden de los pasos.
 - Composición: el caso de uso "tiene" un repositorio y un gateway, no hereda.
+- Value Object de salida: CreatePaymentResult (frozen) dice si el pago se creó o es
+  una repetición idempotente, para que la capa api elija 201 o 200 sin adivinar.
 
 SAGA (orquestada, sin transacción distribuida)
   1. Guarda el pago PENDING.
@@ -23,6 +25,13 @@ resultado persistido y consultable; se devuelve el Payment con su estado final
 (FAILED, COMPENSATED...) y el llamador decide cómo responder. Solo se propagan los
 errores de validación de entrada (monto, misma cuenta, conflicto de idempotencia).
 
+REFERENCE_ID POR PASO
+El ledger deduplica por reference_id (UNIQUE) y rechaza con 409 reutilizarlo con otra
+cuenta, tipo o monto. Por eso cada paso usa uuid5(payment.id, "debit" | "credit" |
+"compensate"): distintos entre sí (el débito y la compensación, que es un crédito a
+la cuenta de origen, nunca colisionan) pero determinísticos (reintentar el mismo paso
+envía el mismo id y el ledger no repite el movimiento).
+
 IDEMPOTENCIA
 Si la clave ya existe con los mismos origen, destino y monto, se devuelve el pago
 existente sin volver a llamar al ledger, sea cual sea su estado (incluido FAILED: no
@@ -34,17 +43,20 @@ EN LA ENTREVISTA
 "Primero persisto el intento en PENDING y después toco el ledger: si el proceso cae a
 mitad de la saga queda un rastro del dinero en vuelo. Lo testeo con fakes
 configurables, sin mocks atados a qué métodos se llaman".
-Límites actuales (pendientes para etapas siguientes):
-- Dos requests concurrentes con la misma clave podrían crear dos pagos: hace falta
-  una restricción UNIQUE en la base (etapa de PostgreSQL).
-- Si el proceso cae entre pasos, el pago queda PENDING sin job de recuperación.
+Límites actuales:
+- La carrera de dos requests con la misma clave la resuelve el UNIQUE de la base: el
+  repositorio lanza DuplicateIdempotencyKeyError y la capa api reintenta (el caso de
+  uso no maneja la transacción, así que no puede reintentar él).
+- El caso de uso no sabe de transacciones. La capa api ejecuta todo el caso de uso en
+  UNA transacción: si el proceso cae a mitad de la saga, el rollback borra también el
+  PENDING y un débito ya hecho en el ledger queda sin rastro local (no hay job de
+  recuperación ni outbox).
 - Solo se captura LedgerOperationError; cualquier otra excepción (p. ej. un fallo de
-  save() tras el débito) se propaga y deja el pago PENDING.
-- El ledger aún no deduplica por reference_id: el débito y la compensación usan el
-  mismo reference_id (el id del pago) y un reintento los aplicaría dos veces.
+  save() tras el débito) se propaga.
 """
 
-from uuid import UUID, uuid4
+from dataclasses import dataclass
+from uuid import UUID, uuid4, uuid5
 
 from src.domain.entities import Payment
 from src.domain.exceptions import (
@@ -54,6 +66,18 @@ from src.domain.exceptions import (
 )
 from src.domain.repositories import LedgerGateway, PaymentRepository
 from src.domain.value_objects import Money
+
+
+# frozen=True: es un resultado, no cambia después de construirse.
+@dataclass(frozen=True)
+class CreatePaymentResult:
+    payment: Payment
+    created: bool  # False: reintento idempotente que devolvió un pago existente
+
+
+# uuid5 es determinístico: el mismo (payment_id, paso) siempre da el mismo UUID.
+def _step_reference(payment_id: UUID, step: str) -> UUID:
+    return uuid5(payment_id, step)
 
 
 class CreatePaymentUseCase:
@@ -69,7 +93,7 @@ class CreatePaymentUseCase:
         source_account_id: UUID,
         destination_account_id: UUID,
         amount: Money,
-    ) -> Payment:
+    ) -> CreatePaymentResult:
         # El ID (UUID v4) se genera en la aplicación: se conoce antes de guardar.
         payment = Payment(
             payment_id=uuid4(),
@@ -81,25 +105,31 @@ class CreatePaymentUseCase:
 
         existing = await self._payments.get_by_idempotency_key(idempotency_key)
         if existing is not None:
-            return self._replay(existing, payment)
+            return CreatePaymentResult(self._replay(existing, payment), created=False)
 
         await self._payments.save(payment)
 
         try:
-            await self._ledger.debit(source_account_id, amount, payment.id)
+            await self._ledger.debit(
+                source_account_id, amount, _step_reference(payment.id, "debit")
+            )
         except LedgerOperationError as error:
             payment.mark_failed(str(error))
             await self._payments.save(payment)
-            return payment
+            return CreatePaymentResult(payment, created=True)
 
         try:
-            await self._ledger.credit(destination_account_id, amount, payment.id)
+            await self._ledger.credit(
+                destination_account_id, amount, _step_reference(payment.id, "credit")
+            )
         except LedgerOperationError as credit_error:
-            return await self._compensate(payment, credit_error)
+            return CreatePaymentResult(
+                await self._compensate(payment, credit_error), created=True
+            )
 
         payment.mark_completed()
         await self._payments.save(payment)
-        return payment
+        return CreatePaymentResult(payment, created=True)
 
     # Compara los datos de negocio, no el id ni las fechas: el reintento trae un id
     # nuevo (descartado) y debe considerarse "el mismo pedido".
@@ -124,7 +154,9 @@ class CreatePaymentUseCase:
         reason = f"Credit failed: {credit_error}"
         try:
             await self._ledger.credit(
-                payment.source_account_id, payment.amount, payment.id
+                payment.source_account_id,
+                payment.amount,
+                _step_reference(payment.id, "compensate"),
             )
         except LedgerOperationError as compensation_error:
             payment.mark_compensation_failed(
@@ -149,3 +181,11 @@ class GetPaymentUseCase:
         if payment is None:
             raise PaymentNotFoundError(f"Payment {payment_id} not found")
         return payment
+
+
+# Los dos casos de uso comparten un repositorio, y por tanto una transacción: se
+# agrupan para que el composition root arme una unidad de trabajo por request.
+@dataclass(frozen=True)
+class PaymentUseCases:
+    create: CreatePaymentUseCase
+    get: GetPaymentUseCase
