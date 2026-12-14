@@ -57,7 +57,7 @@ Migrar la base de desarrollo (`ledger`, toma `DATABASE_URL` del `.env`):
 uv run alembic upgrade head
 ```
 
-Migrar la base de test: pasá la URL en la línea de comandos (ver "Preparación para `make test-all`"). Nunca cambies el `.env` para apuntar a `ledger_test`: un comando olvidado migraría la base equivocada.
+La base de test (`ledger_test`) usa su propia URL (`TEST_DATABASE_URL`, definida en el `Makefile`) y se migra con `make migrate-test`. Nunca cambies el `.env` para apuntar a `ledger_test`: un comando olvidado migraría la base equivocada.
 
 ## Tests
 
@@ -66,6 +66,7 @@ Migrar la base de test: pasá la URL en la línea de comandos (ver "Preparación
 | `uv run pytest` | Unitarios. Los de integración se omiten si falta `TEST_DATABASE_URL` | No |
 | `make test-unit` | Solo `tests/unit` | No |
 | `make test-all` | Unitarios + integración (`pytest -v` con `TEST_DATABASE_URL` ya definida) | Sí |
+| `make migrate-test` | Migra `ledger_test` (no corre tests) | Sí |
 | `make typecheck` | `mypy --strict` sobre `src` y `tests` (config en `pyproject.toml`) | No |
 
 Ejecutá estos comandos desde `services/ledger-service/`. `make test-all` equivale a:
@@ -81,13 +82,14 @@ Para usar otra base: `make test-all TEST_DATABASE_URL=postgresql+asyncpg://...`.
 `make` no hace estos pasos por vos. Hacelos una vez:
 
 ```bash
-# Desde la raíz del repo: levantar Postgres y crear la base descartable.
+# Desde la raíz del repo: levantar Postgres (crea ledger y ledger_test al inicializar el volumen).
 docker compose up -d ledger-db
-docker compose exec ledger-db createdb -U ledger ledger_test
 
-# Desde services/ledger-service: crear las tablas en esa base.
-DATABASE_URL=postgresql+asyncpg://ledger:ledger_dev_password@127.0.0.1:5433/ledger_test uv run alembic upgrade head
+# Desde services/ledger-service: crear las tablas en la base de test.
+make migrate-test
 ```
+
+`docker-compose.yml` crea `ledger_test` con el script `db/init-databases.sql`, que Postgres solo ejecuta con el volumen vacío. Si el volumen ya existía sin ella: `docker compose exec ledger-db createdb -U ledger ledger_test`.
 
 Los tests de integración insertan filas: usá siempre una base descartable, nunca `ledger`.
 
