@@ -38,7 +38,7 @@ Cómo se llama al ledger: `POST /accounts/{id}/debit` y `POST /accounts/{id}/cre
 
 ## Configuración y migraciones
 
-El servicio lee su configuración del entorno (`src/config.py`). `DATABASE_URL` es obligatoria: sin ella, el servicio y Alembic fallan al arrancar.
+El servicio lee su configuración del entorno (`src/infrastructure/config.py`). `DATABASE_URL` es obligatoria: sin ella, el servicio y Alembic fallan al arrancar.
 
 Para desarrollo local, levantá la base y creá tu `.env` a partir de la plantilla (la base desde la raíz del repo; el resto desde `services/payments-service/`):
 

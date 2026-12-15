@@ -26,7 +26,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from alembic import context
-from src.config import get_settings
+from src.infrastructure.config import get_settings
 from src.infrastructure.models import Base
 
 config = context.config

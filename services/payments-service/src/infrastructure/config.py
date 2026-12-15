@@ -1,9 +1,11 @@
 """Configuración tipada del payments-service, cargada desde variables de entorno.
 
-RESPONSABILIDAD (capa: infrastructure, aunque vive en la raíz de src/)
-Leer, validar y exponer la configuración del servicio. Está en src/config.py (y no en
-src/infrastructure/ como en ledger-service) porque la consumen tanto la
-infraestructura como el futuro composition root de la capa web.
+RESPONSABILIDAD (capa: infrastructure)
+Leer, validar y exponer la configuración del servicio. Vive en src/infrastructure/,
+igual que en ledger-service, para que ambos servicios tengan la misma estructura. La
+consumen database.py, el composition root (src/api/main.py), alembic/env.py y los
+tests de integración; que la capa api importe de infrastructure es normal, porque el
+composition root es quien conecta la infraestructura.
 
 POO / SOLID
 - Herencia: Settings extiende BaseSettings y obtiene lectura de entorno y validación

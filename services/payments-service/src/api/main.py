@@ -48,7 +48,7 @@ from src.application.use_cases import (
     GetPaymentUseCase,
     PaymentUseCases,
 )
-from src.config import Settings, get_settings
+from src.infrastructure.config import Settings, get_settings
 from src.infrastructure.database import (
     create_engine,
     create_session_factory,

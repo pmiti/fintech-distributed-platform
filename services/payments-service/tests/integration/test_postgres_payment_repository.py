@@ -31,7 +31,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from src.config import Settings
+from src.infrastructure.config import Settings
 from src.domain.entities import Payment, PaymentStatus
 from src.domain.exceptions import DuplicateIdempotencyKeyError
 from src.domain.repositories import PaymentRepository

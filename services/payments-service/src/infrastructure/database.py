@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from src.config import Settings
+from src.infrastructure.config import Settings
 
 
 def create_engine(settings: Settings) -> AsyncEngine:
