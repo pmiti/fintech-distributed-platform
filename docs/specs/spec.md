@@ -13,6 +13,7 @@ LIMITACIONES
   unitarios (ledger 42 y payments 79, todos pasan). Los tests de integración existen
   pero NO se corrieron en ese relevamiento porque Docker no estaba levantado.
 - El orden de las etapas pendientes es una propuesta: se puede reordenar.
+- Las etapas se revisaron contra prácticas actuales de la industria el 2026-12-18.
 
 Entrevista: "trabajo por especificación: cada etapa tiene alcance, criterio de
 aceptación (tests) y un checkpoint de revisión humana antes del commit".
@@ -29,7 +30,8 @@ aceptación (tests) y un checkpoint de revisión humana antes del commit".
   - **Unitarios**: `make test-unit` (o `uv run pytest`). Para `domain/` y `application/`.
   - **Integración**: `make test-all` (unit + integración contra la base descartable
     `*_test`). Para `infrastructure/`, `api/`, queries, migraciones, y llamadas entre
-    servicios o colas. Requiere `docker compose up -d ledger-db payments-db`.
+    servicios o colas. Requiere `docker compose up -d ledger-db payments-db`, más la
+    infraestructura que agregue cada etapa (Redis, emulador AWS, MongoDB).
   - En toda etapa que toque código Python, además: `make typecheck` (mypy --strict).
 
 ## Hitos completados
@@ -65,7 +67,58 @@ aceptación (tests) y un checkpoint de revisión humana antes del commit".
 
 ## Etapas pendientes
 
-### Etapa 1 — ledger: `reference_id` reutilizado en otra cuenta responde 409
+### Etapa 1 — CI con GitHub Actions
+- [ ] Pipeline que, en cada `pull_request` y `push` a `main`, verifica tipos, tests y
+      build de Docker de los servicios, para que ninguna etapa siguiente se integre en
+      rojo.
+- **Alcance**:
+  - `.github/workflows/ci.yml` con cabecera en español (regla de documentación) y:
+    - `permissions: contents: read` (mínimo privilegio) y `concurrency` que cancela
+      runs viejos del mismo PR; `timeout-minutes` en cada job.
+    - Job `changes` con `dorny/paths-filter`: en PR corre solo el servicio que cambió;
+      si cambia `.github/workflows/**`, corren ambos; en `push` a `main`, siempre ambos.
+    - Jobs `ledger-service` y `payments-service` (condicionados por `changes`):
+      `astral-sh/setup-uv` con caché por `uv.lock` (Python según `.python-version`),
+      `uv sync --locked` (falla si `uv.lock` no coincide con `pyproject.toml`),
+      `make typecheck`, `make test-all` y `docker build` del `Dockerfile` del servicio
+      (Buildx con caché de GitHub Actions, sin push).
+    - Service container `postgres:16-alpine` (misma imagen que compose) con health
+      check, usuario/contraseña/base `*_test` iguales a los del `Makefile` y el puerto
+      publicado en `5433` (ledger) / `5434` (payments): así `make test-all` corre sin
+      sobrescribir `TEST_DATABASE_URL` y la URL sigue definida en un solo lugar.
+    - Job `actionlint`: valida el propio workflow (expresiones, contextos), no solo la
+      sintaxis YAML.
+    - Job final `ci-success` (`if: always()`) que falla si algún job requerido falló:
+      es el único check a marcar como obligatorio en la protección de `main`, porque un
+      job saltado por el path filter no debe bloquear el merge.
+  - `.github/dependabot.yml`: actualizaciones semanales de `github-actions` y de `uv`
+    en ambos servicios.
+  - `README.md` raíz: breve mención al pipeline y a marcar `ci-success` como check
+    obligatorio en la protección de rama (configuración manual en GitHub).
+- **Fuera**: deploy (Etapa 19), tests E2E entre contenedores (Etapa 18), linter y
+      formatter (Etapa 2), escaneo de dependencias con `pip-audit` y la activación de
+      secret scanning/push protection (es configuración del repositorio, no un archivo).
+- **Tests / Criterio de aceptación**:
+  - Local, antes de pushear: `make typecheck` y `make test-all` en ambos servicios, y
+    `actionlint` sobre el workflow.
+  - En GitHub: el run del PR pasa en verde, y un PR que toca un solo servicio saltea
+    los jobs del otro con `ci-success` igual en verde.
+- **Checkpoint**: frenar y esperar revisión.
+
+### Etapa 2 — Ruff (linter + formatter) y pre-commit
+- [ ] Adoptar Ruff, el estándar actual de Python para lint y formato, en ambos
+      servicios, y ejecutarlo en local (pre-commit) y en la CI.
+- **Alcance**: configuración `[tool.ruff]` en cada `pyproject.toml` (reglas acotadas
+      y explicadas, no "todas"), target `make lint` / `make format`, paso
+      `ruff check` + `ruff format --check` en `ci.yml`, `.pre-commit-config.yaml` con
+      Ruff. El reformateo inicial va en un commit propio, sin cambios de lógica, para
+      que el historial siga siendo legible. **Fuera**: cambiar mypy por otro type
+      checker.
+- **Tests**: `make test-all` y `make typecheck` en ambos servicios siguen en verde tras
+      el reformateo; `make lint` sin errores; la CI corre el paso nuevo.
+- **Checkpoint**: frenar y esperar revisión.
+
+### Etapa 3 — ledger: `reference_id` reutilizado en otra cuenta responde 409
 - [ ] Hoy, dos requests con el mismo `reference_id` sobre cuentas distintas chocan en el
       UNIQUE de `ledger_operations` y terminan en 500.
 - **Alcance**: traducir ese `IntegrityError` a `IdempotencyConflictError` (409) sin
@@ -74,17 +127,17 @@ aceptación (tests) y un checkpoint de revisión humana antes del commit".
       reproduzca el choque.
 - **Checkpoint**: frenar y esperar revisión.
 
-### Etapa 2 — payments: confirmar el pago PENDING antes de llamar al ledger
+### Etapa 4 — payments: confirmar el pago PENDING antes de llamar al ledger
 - [ ] Hoy toda la saga corre en una transacción: si el proceso cae a mitad, el
       rollback borra el PENDING y un débito ya hecho queda sin rastro local.
 - **Alcance**: persistir el PENDING en su propia transacción (commit) y guardar el
       estado final en otra; no mantener la conexión abierta durante la llamada HTTP.
-      **Fuera**: el job de recuperación (Etapa 3 y 4).
+      **Fuera**: la recuperación (Etapas 5 y 6) y los reintentos (Etapa 7).
 - **Tests**: integración (`make test-all` en `payments-service`); unitarios si cambia
       el caso de uso.
 - **Checkpoint**: frenar y esperar revisión.
 
-### Etapa 3 — payments: caso de uso de recuperación de pagos PENDING huérfanos
+### Etapa 5 — payments: caso de uso de recuperación de pagos PENDING huérfanos
 - [ ] Un caso de uso que toma pagos PENDING más viejos que un umbral y reanuda la
       saga reutilizando los `reference_id` determinísticos (el ledger no repite
       movimientos).
@@ -93,71 +146,183 @@ aceptación (tests) y un checkpoint de revisión humana antes del commit".
 - **Tests**: unitarios (`make test-unit`) con fakes.
 - **Checkpoint**: frenar y esperar revisión.
 
-### Etapa 4 — payments: disparar la recuperación
+### Etapa 6 — payments: disparar la recuperación por comando
 - [ ] Implementar la consulta en PostgreSQL y exponer la recuperación como comando
-      ejecutable (script/CLI). Más adelante se podrá programar con Celery beat.
+      ejecutable (script/CLI). La programación periódica llega en la Etapa 9.
 - **Alcance**: `infrastructure/` (query de PENDING viejos) y punto de entrada.
 - **Tests**: integración (`make test-all` en `payments-service`).
 - **Checkpoint**: frenar y esperar revisión.
 
-### Etapa 5 — Redis en el entorno y caché de idempotencia en payments
+### Etapa 7 — payments: reintentos con backoff hacia el ledger
+- [ ] Reintentar los errores transitorios del ledger (timeout, error de conexión, 5xx)
+      con backoff exponencial y jitter antes de dar el paso por fallido. Es seguro
+      porque cada paso viaja con su `reference_id` determinístico: el ledger no repite
+      el movimiento.
+- **Alcance**: `infrastructure/http_ledger_gateway.py` (política configurable: intentos
+      y espera máxima); los 4xx no se reintentan. **Fuera**: circuit breaker.
+- **Tests**: integración del gateway (un 503 seguido de un 200 termina bien; un 409 no
+      se reintenta); unitarios si cambia la política.
+- **Checkpoint**: frenar y esperar revisión.
+
+> **Criterio de mensajería (Etapas 8 a 14)**: cada herramienta tiene un solo rol.
+> - **Redis + Celery/Celery Beat**: solo tareas *internas* de `payments-service`
+>   (caché de idempotencia y jobs periódicos). Nunca comunica servicios distintos.
+> - **SQS + DLQ**: bus de eventos *entre* microservicios, con un contrato JSON
+>   versionado e independiente del lenguaje. `payments-service` no sabe quién consume
+>   sus eventos.
+> - **MongoDB**: almacenamiento del `audit-worker`. **S3**: archivo histórico.
+> - **Emulador AWS**: el código usa el SDK de AWS con `AWS_ENDPOINT_URL`, así el mismo
+>   código habla con AWS real o con un emulador local. Desde marzo de 2026 LocalStack
+>   exige una cuenta y un auth token (también en CI), así que por defecto se usa
+>   **moto server** (gratis, sin cuenta, un solo contenedor `aws` para SQS y S3).
+>   LocalStack sigue siendo una opción con su token gratuito para uso no comercial.
+> - Cada etapa que agrega infraestructura (Redis, emulador AWS, MongoDB) también
+>   extiende `.github/workflows/ci.yml` con el service container que sus tests
+>   necesiten.
+
+### Etapa 8 — Redis en el entorno y caché de idempotencia en payments
 - [ ] Agregar `redis` a `docker-compose.yml` y un adaptador que responda rápido las
       repeticiones de `Idempotency-Key`. PostgreSQL (UNIQUE) sigue siendo la fuente
-      de verdad; Redis es solo caché.
+      de verdad; Redis es solo caché (si se cae, el servicio sigue funcionando, más
+      lento).
 - **Alcance**: compose, configuración, adaptador en `infrastructure/` detrás de un
-      `Protocol`. **Fuera**: usar Redis como broker (Etapa 7).
+      `Protocol`. Se usa una base lógica de Redis distinta de la del broker (Etapa 9).
+      **Fuera**: Celery.
+- **Pendiente de revisión al iniciar la etapa**: decidir si el rol de Redis es esta
+      caché (difícil de justificar: la búsqueda por clave única en PostgreSQL ya es
+      rápida) o un uso más defendible, como un lock de request en curso (un segundo
+      request con la misma `Idempotency-Key` recibe 409 mientras el primero procesa) o
+      rate limiting. Ajustar alcance y tests según lo que se decida.
 - **Tests**: unitarios para la lógica de caché con fake; integración contra Redis real.
 - **Checkpoint**: frenar y esperar revisión.
 
-### Etapa 6 — Puerto de eventos de auditoría
-- [ ] Definir un `Protocol` `AuditPublisher` en el dominio y publicar eventos
-      (p. ej. `PaymentCompleted`, `PaymentFailed`) desde los casos de uso, con una
-      implementación en memoria.
-- **Alcance**: `domain/` y `application/` de payments (ledger, si se decide).
-      **Fuera**: broker real.
-- **Tests**: unitarios (`make test-unit`).
+### Etapa 9 — payments: Celery Beat programa la recuperación de PENDING
+- [ ] Un worker Celery y un proceso Celery Beat de `payments-service` (Redis como
+      broker) que ejecutan periódicamente el caso de uso de la Etapa 5.
+- **Alcance**: app Celery y tarea en `infrastructure/` (la tarea solo arma
+      dependencias y llama al caso de uso; como las tareas de Celery son síncronas,
+      ejecuta el caso de uso async con `asyncio.run`), servicios `payments-worker` y
+      `payments-beat` en compose, configuración del intervalo. La tarea debe ser segura
+      si dos ejecuciones se solapan (p. ej. `SELECT ... FOR UPDATE SKIP LOCKED` o un
+      lock en Redis). **Fuera**: cualquier comunicación con otros servicios.
+- **Tests**: integración (la tarea, ejecutada de forma síncrona en el test, recupera un
+      PENDING viejo contra la base de test); unitarios si cambia el caso de uso.
 - **Checkpoint**: frenar y esperar revisión.
 
-### Etapa 7 — Publicador Celery (Redis como broker)
-- [ ] Adaptador de `AuditPublisher` que encola tareas Celery en Redis, con el
-      `correlation_id` dentro del evento.
-- **Alcance**: `infrastructure/` y composition root. **Fuera**: el consumidor.
-- **Tests**: integración (encolado contra Redis real).
+### Etapa 10 — Contrato de eventos de pago y puerto `PaymentEventPublisher`
+- [ ] Definir el contrato JSON de los eventos (`PaymentCompleted`, `PaymentFailed`,
+      `PaymentCompensated`, `PaymentCompensationFailed`) y el `Protocol`
+      `PaymentEventPublisher`, con una implementación en memoria.
+- **Alcance**:
+  - Sobre del evento: `event_id` (UUID, clave de deduplicación del consumidor),
+    `event_type`, `schema_version`, `occurred_at` (UTC), `correlation_id` y `payload`
+    (montos como string, igual que en la API).
+  - JSON Schema en `contracts/payment-events/v1.json` (fuente del contrato para el
+    consumidor y para la Etapa 18).
+  - Los eventos se publican **después** de confirmar el estado final en PostgreSQL,
+    nunca dentro de la transacción. Limitación aceptada hasta la Etapa 13: si el
+    proceso cae entre el commit y la publicación, el evento se pierde.
+  - **Fuera**: SQS (Etapa 11).
+- **Tests**: unitarios (`make test-unit`): qué evento sale por cada estado final y que
+      el JSON generado cumple el schema.
 - **Checkpoint**: frenar y esperar revisión.
 
-### Etapa 8 — `audit-worker`: consumidor Celery que guarda en MongoDB
+### Etapa 11 — SQS: cola `payment-events` con DLQ y publicador
+- [ ] Servicio `aws` (emulador) en compose con un script de inicialización que crea
+      `payment-events` y `payment-events-dlq` (redrive policy con `maxReceiveCount`), y
+      un adaptador de `PaymentEventPublisher` que envía a SQS.
+- **Alcance**: compose (las colas se crean como infraestructura, no desde la app),
+      adaptador en `infrastructure/` con cliente async, configuración
+      (`AWS_ENDPOINT_URL`, URL de la cola) y composition root. Cola estándar: entrega
+      *at-least-once* y sin orden garantizado (la auditoría no lo necesita). Al
+      empezar, verificar que el emulador elegido aplica la redrive policy.
+      **Fuera**: el consumidor.
+- **Tests**: integración contra el emulador (el mensaje publicado se puede recibir y
+      cumple el schema).
+- **Checkpoint**: frenar y esperar revisión.
+
+### Etapa 12 — `audit-worker`: consumidor SQS idempotente que guarda en MongoDB
 - [ ] Nuevo servicio `services/audit-worker/` con la misma estructura por capas,
       `Makefile` y README; servicio `mongo` en compose.
-- **Alcance**: consumir eventos y persistirlos (Motor/PyMongo) de forma idempotente.
-      **Fuera**: archivado en S3.
-- **Tests**: unitarios del mapeo/evento; integración contra MongoDB de test.
+- **Alcance**: bucle de *long polling* sobre `payment-events`; valida el evento contra
+      el schema, lo inserta en MongoDB con índice único en `event_id` (un duplicado se
+      ignora) y recién entonces borra el mensaje de SQS. Si falla, no lo borra: SQS lo
+      reintenta y, tras `maxReceiveCount` intentos, va a la DLQ. Apagado ordenado
+      (SIGTERM: termina el mensaje en curso). Actualizar el encabezado de
+      `docker-compose.yml` (hoy describe al worker como Celery + LocalStack).
+      **Fuera**: archivado en S3 y reprocesamiento de la DLQ.
+- **Tests**: unitarios (mapeo y validación del evento, con fakes); integración contra
+      el emulador y MongoDB de test (un mensaje duplicado se guarda una sola vez; uno
+      inválido termina en la DLQ).
 - **Checkpoint**: frenar y esperar revisión.
 
-### Etapa 9 — Archivado de auditoría en S3 (LocalStack)
-- [ ] Exportar lotes de eventos a un bucket S3 emulado con LocalStack.
-- **Alcance**: adaptador S3 detrás de un `Protocol`, servicio `localstack` en compose.
-- **Tests**: integración contra LocalStack.
+### Etapa 13 — (Opcional) Transactional Outbox en payments
+- [ ] Eliminar la ventana de pérdida de la Etapa 10: el evento se guarda en una tabla
+      `outbox` en la MISMA transacción que el estado final del pago, y una tarea
+      periódica de Celery Beat (Etapa 9) lo publica en SQS y lo marca como enviado.
+- **Alcance**: migración Alembic de `outbox`, repositorio, tarea de relay. El relay
+      puede publicar dos veces (*at-least-once*); el `event_id` y la deduplicación del
+      `audit-worker` lo absorben. **Fuera**: CDC (Debezium).
+- **Tests**: integración (el evento existe aunque falle SQS, y se publica al
+      recuperarse); unitarios si cambia el caso de uso.
 - **Checkpoint**: frenar y esperar revisión.
 
-### Etapa 10 — Autenticación JWT
-- [ ] Validar un JWT en los endpoints públicos de payments (y decidir cómo se
-      autentica payments ante el ledger).
-- **Alcance**: `api/` (dependencia de FastAPI) y configuración. **Fuera**: emisión de
-      tokens / gestión de usuarios.
-- **Tests**: unitarios de la validación del token; integración de los endpoints
-      (401/403).
+### Etapa 14 — Archivado de auditoría en S3
+- [ ] Exportar lotes de eventos de MongoDB a un bucket S3 en el mismo emulador `aws`
+      (p. ej. un archivo JSON Lines por día).
+- **Alcance**: adaptador S3 detrás de un `Protocol` en el `audit-worker`, bucket creado
+      por el script de inicialización del emulador, comando de exportación.
+- **Tests**: integración contra el emulador.
 - **Checkpoint**: frenar y esperar revisión.
 
-### Etapa 11 — Observabilidad: métricas
-- [ ] Exponer `/metrics` (Prometheus) en ambos servicios: requests, errores, latencia.
-- **Alcance**: middleware/endpoint en `api/`. **Fuera**: centralizar logs y tracing con
-      OpenTelemetry (posibles etapas futuras).
+### Etapa 15 — Autenticación JWT
+- [ ] Validar un JWT de acceso (OAuth2 / OIDC) en los endpoints públicos de payments.
+- **Alcance**: dependencia de FastAPI en `api/` que verifica firma asimétrica (RS256)
+      con las claves públicas de un JWKS, `exp`, `iss`, `aud` y un scope por operación
+      (p. ej. `payments:write`); configuración del emisor. En los tests, las claves se
+      generan localmente. Documentar cómo se autenticaría payments ante el ledger
+      (client credentials o red interna), sin implementarlo. **Fuera**: emisión de
+      tokens y gestión de usuarios (en producción la hace un proveedor como Keycloak,
+      Auth0 o Cognito).
+- **Tests**: unitarios de la validación del token (vencido, firma o audiencia
+      inválidas, sin scope); integración de los endpoints (401/403).
+- **Checkpoint**: frenar y esperar revisión.
+
+### Etapa 16 — Observabilidad: trazas distribuidas con OpenTelemetry
+- [ ] Instrumentar ambos servicios y el `audit-worker` con OpenTelemetry (FastAPI,
+      httpx, SQLAlchemy) y propagar el contexto (`traceparent`) por HTTP y por los
+      atributos de los mensajes SQS, para ver un pago completo como una sola traza.
+- **Alcance**: configuración del SDK en `infrastructure/`, `trace_id` en los logs JSON
+      (convive con `X-Correlation-ID`), OpenTelemetry Collector y Jaeger en compose.
+      **Fuera**: centralizar logs (Loki/ELK).
+- **Tests**: integración con un exportador en memoria (un request genera spans
+      encadenados, y el `traceparent` viaja al ledger y en el mensaje SQS).
+- **Checkpoint**: frenar y esperar revisión.
+
+### Etapa 17 — Observabilidad: métricas
+- [ ] Exponer `/metrics` (Prometheus) en ambos servicios: requests, errores y latencia
+      por endpoint (señales RED), más métricas de negocio (pagos por estado final).
+- **Alcance**: middleware/endpoint en `api/`, Prometheus y un dashboard de Grafana
+      versionado en compose. **Fuera**: alertas.
 - **Tests**: integración (el endpoint responde y cuenta requests).
 - **Checkpoint**: frenar y esperar revisión.
 
-### Etapa 12 — `qa-suite`: tests de contrato y end-to-end
-- [ ] Suite separada que valida respuestas con JSON Schema y recorre un pago completo
-      contra los servicios levantados con compose.
-- **Alcance**: `qa-suite/`. **Fuera**: Playwright, hasta que exista una interfaz web.
-- **Tests**: la propia suite contra el entorno de compose.
+### Etapa 18 — `qa-suite`: tests de contrato y end-to-end
+- [ ] Suite separada que valida respuestas y eventos (`contracts/`) con JSON Schema
+      y recorre un pago completo contra los servicios levantados con compose.
+- **Alcance**: `qa-suite/` y un job de CI que levanta compose y corre la suite en cada
+      `push` a `main`. **Fuera**: Playwright, hasta que exista una interfaz web.
+- **Tests**: la propia suite contra el entorno de compose, en local y en CI.
+- **Checkpoint**: frenar y esperar revisión.
+
+### Etapa 19 — (Opcional) Despliegue: imágenes publicadas y Kubernetes local
+- [ ] Publicar las imágenes en GitHub Container Registry desde la CI (solo en `main`,
+      etiquetadas con el SHA del commit) y desplegar el sistema en un cluster local
+      (`kind`) con manifests de Kubernetes.
+- **Alcance**: job de publicación en `ci.yml` (permiso `packages: write` solo en ese
+      job), manifests por servicio (Deployment, Service, ConfigMap, Secret, probes de
+      liveness/readiness, Job de migración Alembic). **Fuera**: AWS real, Terraform,
+      Helm y GitOps (Argo CD).
+- **Tests**: el pipeline publica las imágenes; en `kind`, los pods quedan `Ready` y la
+      `qa-suite` pasa contra el cluster.
 - **Checkpoint**: frenar y esperar revisión.
