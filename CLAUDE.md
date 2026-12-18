@@ -33,3 +33,15 @@ Rules:
 - FastAPI publishes docstrings of route handlers and Pydantic models in OpenAPI: use `#` comments for their Spanish notes.
 - In `.gitignore`/`.dockerignore` put comments on their own lines; never put comments inside YAML block scalars (`>-`).
 - Exempt: generated files (e.g., `uv.lock`), formats without comments (e.g., JSON) and this `CLAUDE.md`. Alembic revisions must fill in the sections provided by `script.py.mako`.
+
+## Workflow & SDD (Spec-Driven Development)
+- The active implementation plan and task checklist live in `docs/specs/spec.md`.
+- Before starting a task, read only the relevant section of `docs/specs/spec.md`; skip completed details you don't need.
+- Work on **one stage/task at a time**.
+- **Mandatory verification before delivering:** run the unit or integration tests that the stage specifies and make sure they pass.
+- **Human review turn:** once tests pass, clearly report the changes and **STOP**. Do NOT run `git add` and do NOT move to the next task. Wait for the user to review the code, ask questions or request tests, and explicitly approve the review.
+- **Commit assistance (ONLY after the user's explicit OK):**
+  - **NEVER run `git commit` yourself.**
+  - Stage the changes with `git add` and propose a short commit message in English.
+  - If the stage has several logical changes worth separate commits, propose them **one logical block at a time**: `git add` only the first block, suggest its commit message, wait for the user to commit and confirm, and only then move to the next block.
+- **Next task:** only when all commits of the current stage are done and the user gives an explicit OK, mark the checkboxes (`[x]`) in `docs/specs/spec.md` (unless they were already included in the feature commit) and ask the user before moving to the next stage.
