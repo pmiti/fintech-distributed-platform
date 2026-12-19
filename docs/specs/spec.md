@@ -68,7 +68,7 @@ aceptación (tests) y un checkpoint de revisión humana antes del commit".
 ## Etapas pendientes
 
 ### Etapa 1 — CI con GitHub Actions
-- [ ] Pipeline que, en cada `pull_request` y `push` a `main`, verifica tipos, tests y
+- [x] Pipeline que, en cada `pull_request` y `push` a `main`, verifica tipos, tests y
       build de Docker de los servicios, para que ninguna etapa siguiente se integre en
       rojo.
 - **Alcance**:
