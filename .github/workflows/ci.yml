@@ -1,0 +1,179 @@
+# Pipeline de integración continua (entorno: automatización de verificaciones).
+#
+# RESPONSABILIDAD
+# En cada pull request y en cada push a main, verificar tipos, tests (unitarios y de
+# integración) y el build de Docker de cada servicio. No despliega ni publica nada.
+#
+# POO/SOLID: no aplica POO. S: cada job tiene una sola tarea (decidir qué cambió,
+# verificar un servicio, validar el workflow o resumir el resultado).
+#
+# ESTRUCTURA
+# changes -> ledger-service / payments-service (solo si les toca) -> ci-success.
+# actionlint corre siempre. ci-success es el único check que conviene marcar como
+# obligatorio en la protección de main.
+#
+# LIMITACIONES
+# - Sin linter ni formatter, escaneo de dependencias, E2E ni despliegue.
+# - La protección de rama se configura a mano en GitHub; este archivo no la activa.
+# - Las actions se fijan por SHA (Dependabot los actualiza); la imagen de actionlint
+#   se fija por versión y hay que subirla a mano.
+#
+# Entrevista: "el pipeline corre los mismos targets de make que uso en local, con la
+# misma imagen de Postgres que compose; en un PR solo verifica lo que cambió y un único
+# check final resume todo, así un job salteado no bloquea el merge".
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Mínimo privilegio: el token del workflow solo puede leer el código.
+permissions:
+  contents: read
+
+# Un push nuevo a un PR cancela el run anterior. En main no se cancela: cada commit
+# integrado conserva su resultado.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # paths-filter lista los archivos del PR por la API, y eso exige este permiso.
+    permissions:
+      contents: read
+      pull-requests: read
+    # Fuera de un PR (push a main) las dos salidas son "true": se verifica todo.
+    outputs:
+      ledger: ${{ github.event_name != 'pull_request' || steps.filter.outputs.ledger == 'true' }}
+      payments: ${{ github.event_name != 'pull_request' || steps.filter.outputs.payments == 'true' }}
+    steps:
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        if: github.event_name == 'pull_request'
+        with:
+          # .python-version es común: cambiarlo afecta a los dos servicios.
+          filters: |
+            ledger:
+              - 'services/ledger-service/**'
+              - '.github/workflows/**'
+              - '.python-version'
+            payments:
+              - 'services/payments-service/**'
+              - '.github/workflows/**'
+              - '.python-version'
+
+  ledger-service:
+    needs: changes
+    if: needs.changes.outputs.ledger == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/ledger-service
+    # Base descartable, creada vacía en cada run. Credenciales y puerto coinciden con
+    # el TEST_DATABASE_URL del Makefile, así la URL se define en un solo lugar. La
+    # contraseña no es un secreto: la base solo existe mientras dura el job.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ledger
+          POSTGRES_PASSWORD: ledger_dev_password
+          POSTGRES_DB: ledger_test
+        ports:
+          - 5433:5432
+        # El job espera a que Postgres acepte conexiones antes del primer paso.
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U ledger -d ledger_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: services/ledger-service/uv.lock
+      # --locked falla si uv.lock quedó desactualizado respecto de pyproject.toml.
+      - run: uv sync --locked
+      - run: make typecheck
+      - run: make test-all
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Solo comprueba que la imagen se construye. scope separa la caché por servicio.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: services/ledger-service
+          push: false
+          cache-from: type=gha,scope=ledger-service
+          cache-to: type=gha,mode=max,scope=ledger-service
+
+  # Misma estructura que ledger-service: con dos servicios, repetir es más legible que
+  # una matriz o un workflow reutilizable.
+  payments-service:
+    needs: changes
+    if: needs.changes.outputs.payments == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/payments-service
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: payments
+          POSTGRES_PASSWORD: payments_dev_password
+          POSTGRES_DB: payments_test
+        ports:
+          - 5434:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U payments -d payments_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: services/payments-service/uv.lock
+      - run: uv sync --locked
+      - run: make typecheck
+      - run: make test-all
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: services/payments-service
+          push: false
+          cache-from: type=gha,scope=payments-service
+          cache-to: type=gha,mode=max,scope=payments-service
+
+  # Valida expresiones, contextos y scripts del workflow, no solo la sintaxis YAML.
+  actionlint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
+
+  ci-success:
+    needs: [changes, ledger-service, payments-service, actionlint]
+    # always(): sin esto, si un job falla este se saltearía, y GitHub da por cumplido
+    # un check obligatorio salteado.
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # "skipped" es válido (el path filter); "failure" y "cancelled" no.
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

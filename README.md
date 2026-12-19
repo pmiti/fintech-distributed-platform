@@ -116,6 +116,13 @@ Para `payments-service`, seguí su [README](services/payments-service/README.md)
 `.env`, migraciones (`make migrate`, `make migrate-test`), tests (`make test-all`) y
 ejecución local (`make run`, puerto 8002).
 
+## Integración continua
+
+[`ci.yml`](.github/workflows/ci.yml) corre en cada pull request y en cada push a
+`main`: tipos, tests y build de Docker de cada servicio (en un PR, solo de los que
+cambiaron). Para que un PR en rojo no se pueda mergear, hay que marcar a mano en GitHub
+el check `ci-success` como obligatorio en la protección de la rama `main`.
+
 ## Convenciones
 
 Las reglas del proyecto (stack, arquitectura por capas, documentación didáctica en
