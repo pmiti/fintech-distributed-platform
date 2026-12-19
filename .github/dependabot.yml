@@ -1,0 +1,32 @@
+# Actualización automática de dependencias (entorno: mantenimiento).
+#
+# RESPONSABILIDAD
+# Que Dependabot abra cada semana PRs con versiones nuevas de las actions del workflow
+# y de las dependencias uv de cada servicio. El CI verifica esos PRs como cualquiera.
+#
+# POO/SOLID: no aplica.
+#
+# LIMITACIONES
+# - No actualiza las imágenes Docker (Dockerfile, compose, service containers) ni la
+#   imagen de actionlint.
+# - Nada se mergea solo: cada PR requiere revisión.
+# - Un servicio nuevo hay que agregarlo acá.
+#
+# Entrevista: "fijo versiones para builds reproducibles y automatizo el aviso de
+# actualización, para que fijar no signifique quedarse atrás".
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: uv
+    directory: /services/ledger-service
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: uv
+    directory: /services/payments-service
+    schedule:
+      interval: weekly
