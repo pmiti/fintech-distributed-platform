@@ -106,7 +106,7 @@ aceptación (tests) y un checkpoint de revisión humana antes del commit".
 - **Checkpoint**: frenar y esperar revisión.
 
 ### Etapa 2 — Ruff (linter + formatter) y pre-commit
-- [ ] Adoptar Ruff, el estándar actual de Python para lint y formato, en ambos
+- [x] Adoptar Ruff, el estándar actual de Python para lint y formato, en ambos
       servicios, y ejecutarlo en local (pre-commit) y en la CI.
 - **Alcance**: configuración `[tool.ruff]` en cada `pyproject.toml` (reglas acotadas
       y explicadas, no "todas"), target `make lint` / `make format`, paso

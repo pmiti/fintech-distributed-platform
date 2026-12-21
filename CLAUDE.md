@@ -44,4 +44,6 @@ Rules:
   - **NEVER run `git commit` yourself.**
   - Stage the changes with `git add` and propose a short commit message in English.
   - If the stage has several logical changes worth separate commits, propose them **one logical block at a time**: `git add` only the first block, suggest its commit message, wait for the user to commit and confirm, and only then move to the next block.
-- **Next task:** only when all commits of the current stage are done and the user gives an explicit OK, mark the checkboxes (`[x]`) in `docs/specs/spec.md` (unless they were already included in the feature commit) and ask the user before moving to the next stage.
+- **Branch & PR per stage:** work each stage on its own branch (never commit on `main`; it is protected) and deliver it as a single pull request. Create the branch before the first commit.
+- **Mark the stage as done in the same PR:** the last commit of the stage's branch marks its checkboxes (`[x]`) in `docs/specs/spec.md` (e.g. `docs(spec): mark ruff stage as done`), proposed like any other commit block. Do not open a separate PR just for the checkboxes.
+- **Next task:** only when all commits of the current stage are done (checkbox commit included) and the user gives an explicit OK, ask the user before moving to the next stage, which starts on a new branch from an up-to-date `main`.
