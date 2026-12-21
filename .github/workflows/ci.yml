@@ -1,7 +1,7 @@
 # Pipeline de integración continua (entorno: automatización de verificaciones).
 #
 # RESPONSABILIDAD
-# En cada pull request y en cada push a main, verificar tipos, tests (unitarios y de
+# En cada pull request y en cada push a main, verificar lint y formato (ruff), tipos, tests (unitarios y de
 # integración) y el build de Docker de cada servicio. No despliega ni publica nada.
 #
 # POO/SOLID: no aplica POO. S: cada job tiene una sola tarea (decidir qué cambió,
@@ -13,7 +13,7 @@
 # obligatorio en la protección de main.
 #
 # LIMITACIONES
-# - Sin linter ni formatter, escaneo de dependencias, E2E ni despliegue.
+# - Sin escaneo de dependencias, E2E ni despliegue.
 # - La protección de rama se configura a mano en GitHub; este archivo no la activa.
 # - Las actions se fijan por SHA (Dependabot los actualiza); la imagen de actionlint
 #   se fija por versión y hay que subirla a mano.
@@ -102,6 +102,7 @@ jobs:
           cache-dependency-glob: services/ledger-service/uv.lock
       # --locked falla si uv.lock quedó desactualizado respecto de pyproject.toml.
       - run: uv sync --locked
+      - run: make lint
       - run: make typecheck
       - run: make test-all
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -146,6 +147,7 @@ jobs:
           enable-cache: true
           cache-dependency-glob: services/payments-service/uv.lock
       - run: uv sync --locked
+      - run: make lint
       - run: make typecheck
       - run: make test-all
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

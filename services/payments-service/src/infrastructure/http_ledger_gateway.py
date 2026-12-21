@@ -83,9 +83,7 @@ class HttpLedgerGateway:
                 f"/accounts/{account_id}/{operation}", json=payload, headers=headers
             )
         except httpx.TimeoutException as error:
-            logger.warning(
-                "Ledger %s timed out", operation, extra={"error": type(error).__name__}
-            )
+            logger.warning("Ledger %s timed out", operation, extra={"error": type(error).__name__})
             raise LedgerOperationError(f"Ledger {operation} timed out") from error
         except httpx.HTTPError as error:
             # Red caída, DNS, conexión rechazada, respuesta cortada, etc.

@@ -151,9 +151,7 @@ async def test_insufficient_funds_is_409_and_balance_is_kept(client: AsyncClient
         ("1.00", "usd"),
     ],
 )
-async def test_invalid_operation_is_422(
-    client: AsyncClient, amount: object, currency: str
-) -> None:
+async def test_invalid_operation_is_422(client: AsyncClient, amount: object, currency: str) -> None:
     account_id = await create_account(client)
     response = await client.post(
         f"/accounts/{account_id}/credit",
@@ -202,9 +200,7 @@ async def test_correlation_id_is_echoed(client: AsyncClient) -> None:
 
 
 @pytest.mark.parametrize("headers", [{}, {"X-Correlation-ID": "bad id!" * 40}])
-async def test_correlation_id_is_generated(
-    client: AsyncClient, headers: dict[str, str]
-) -> None:
+async def test_correlation_id_is_generated(client: AsyncClient, headers: dict[str, str]) -> None:
     response = await client.get(f"/accounts/{uuid4()}", headers=headers)
     assert UUID(response.headers["X-Correlation-ID"])
 
@@ -255,7 +251,10 @@ async def test_concurrent_retries_with_same_reference_id_apply_once(
     reference_id = uuid4()
 
     results = await asyncio.gather(
-        *(operate(client, account_id, "debit", "10.00", reference_id=reference_id) for _ in range(10))
+        *(
+            operate(client, account_id, "debit", "10.00", reference_id=reference_id)
+            for _ in range(10)
+        )
     )
 
     assert [status for status, _ in results] == [200] * 10
@@ -308,9 +307,7 @@ async def test_invalid_reference_id_is_422(client: AsyncClient) -> None:
 # Sin reference_id (o con null) no se puede identificar el movimiento: 422 y el saldo
 # queda intacto. Antes de este cambio esa llamada se aceptaba y no dejaba historial.
 @pytest.mark.parametrize("operation", ["credit", "debit"])
-@pytest.mark.parametrize(
-    "extra", [{}, {"reference_id": None}], ids=["missing", "null"]
-)
+@pytest.mark.parametrize("extra", [{}, {"reference_id": None}], ids=["missing", "null"])
 async def test_missing_reference_id_is_422(
     client: AsyncClient, operation: str, extra: dict[str, None]
 ) -> None:
@@ -349,9 +346,7 @@ async def ledger_history(app: FastAPI, account_id: str) -> tuple[Decimal, Decima
     return Decimal(history[0]), Decimal(balance), int(history[1])
 
 
-async def test_ledger_history_adds_up_to_account_balance(
-    app: FastAPI, client: AsyncClient
-) -> None:
+async def test_ledger_history_adds_up_to_account_balance(app: FastAPI, client: AsyncClient) -> None:
     account_id = await create_account(client)
     retried = uuid4()
 

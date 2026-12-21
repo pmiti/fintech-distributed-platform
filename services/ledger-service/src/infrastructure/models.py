@@ -73,22 +73,16 @@ class AccountModel(Base):
 class LedgerOperationModel(Base):
     __tablename__ = "ledger_operations"
     __table_args__ = (
-        CheckConstraint(
-            "operation_type IN ('DEBIT', 'CREDIT')", name="operation_type_valid"
-        ),
+        CheckConstraint("operation_type IN ('DEBIT', 'CREDIT')", name="operation_type_valid"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     # unique=True + index=True: SQLAlchemy crea un índice único, que ya sirve para
     # buscar por reference_id.
     reference_id: Mapped[UUID] = mapped_column(Uuid, unique=True, index=True)
-    account_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("accounts.id"), nullable=False
-    )
+    account_id: Mapped[str] = mapped_column(String(36), ForeignKey("accounts.id"), nullable=False)
     operation_type: Mapped[str] = mapped_column(String(6), nullable=False)
-    amount: Mapped[Decimal] = mapped_column(
-        Numeric(AMOUNT_PRECISION, AMOUNT_SCALE), nullable=False
-    )
+    amount: Mapped[Decimal] = mapped_column(Numeric(AMOUNT_PRECISION, AMOUNT_SCALE), nullable=False)
     # timezone=True guarda timestamptz; la hora se fija en UTC desde la aplicación.
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)

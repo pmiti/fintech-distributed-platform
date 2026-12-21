@@ -65,9 +65,7 @@ class Money:
         if self.amount >= MAX_AMOUNT:
             raise InvalidAmountError("Amount exceeds the maximum supported value")
         if self.amount != self.amount.quantize(_SMALLEST_UNIT):
-            raise InvalidAmountError(
-                f"Amount cannot have more than {AMOUNT_SCALE} decimal places"
-            )
+            raise InvalidAmountError(f"Amount cannot have more than {AMOUNT_SCALE} decimal places")
         if not isinstance(self.currency, str) or not _CURRENCY_RE.match(self.currency):
             raise CurrencyMismatchError(f"Invalid currency code: {self.currency!r}")
 
@@ -81,9 +79,7 @@ class Money:
     # Un único lugar para la regla de moneda; add, subtract y >= la reutilizan.
     def _ensure_same_currency(self, other: "Money") -> None:
         if self.currency != other.currency:
-            raise CurrencyMismatchError(
-                f"Cannot operate on {self.currency} and {other.currency}"
-            )
+            raise CurrencyMismatchError(f"Cannot operate on {self.currency} and {other.currency}")
 
     def add(self, other: "Money") -> "Money":
         self._ensure_same_currency(other)

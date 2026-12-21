@@ -1,0 +1,26 @@
+# Hooks de pre-commit (entorno: verificación local antes de cada commit).
+#
+# RESPONSABILIDAD
+# Correr Ruff sobre los archivos en staging, así el lint y el formato fallan en tu
+# máquina y no recién en la CI. Usa la misma configuración que `make lint`
+# ([tool.ruff] de cada pyproject.toml).
+#
+# POO/SOLID: no aplica POO.
+#
+# LIMITACIONES
+# - Es opcional: hay que instalarlo una vez con `uvx pre-commit install`. La CI es la
+#   barrera obligatoria; este archivo solo adelanta el aviso.
+# - rev fija la versión de Ruff del hook: debe coincidir con la de uv.lock; hay que
+#   subirla a mano cuando se actualice Ruff.
+# - Los hooks no corren mypy ni tests: son lentos y viven en `make typecheck` y la CI.
+#
+# Entrevista: "el mismo linter en local y en la CI, con la versión fijada, para que el
+# 'en mi máquina pasa' no exista".
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      # --fix corrige lo automático; si cambia algo, el commit se frena para revisarlo.
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format

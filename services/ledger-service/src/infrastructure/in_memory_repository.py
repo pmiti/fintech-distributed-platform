@@ -34,9 +34,7 @@ class InMemoryAccountRepository:
         self._accounts: dict[str, Account] = {}
         self._operations: dict[UUID, LedgerOperation] = {}
 
-    async def get_by_id(
-        self, account_id: str, for_update: bool = False
-    ) -> Account | None:
+    async def get_by_id(self, account_id: str, for_update: bool = False) -> Account | None:
         # Acepta for_update para respetar la firma del contrato; aquí no hay bloqueo.
         stored = self._accounts.get(account_id)
         return None if stored is None else self._copy(stored)

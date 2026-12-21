@@ -29,9 +29,7 @@ from src.domain.operations import LedgerOperation
 
 # async desde el contrato: encaja con SQLAlchemy async sin tener que romperlo.
 class AccountReader(Protocol):
-    async def get_by_id(
-        self, account_id: str, for_update: bool = False
-    ) -> Account | None:
+    async def get_by_id(self, account_id: str, for_update: bool = False) -> Account | None:
         """Devuelve la cuenta, o None si no existe.
 
         Se pasa for_update=True cuando la cuenta se va a modificar: la

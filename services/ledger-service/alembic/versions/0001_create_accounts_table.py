@@ -15,6 +15,7 @@ EN LA ENTREVISTA
 defensa en profundidad. La migración describe el esquema en ese momento y no
 importa los modelos: así sigue funcionando aunque los modelos cambien".
 """
+
 from collections.abc import Sequence
 
 import sqlalchemy as sa

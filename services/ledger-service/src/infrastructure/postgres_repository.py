@@ -55,9 +55,7 @@ class PostgresAccountRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def get_by_id(
-        self, account_id: str, for_update: bool = False
-    ) -> Account | None:
+    async def get_by_id(self, account_id: str, for_update: bool = False) -> Account | None:
         # select() + await session.execute() es el estilo 2.0; el id va como parámetro
         # vinculado, lo que protege contra inyección SQL.
         statement = select(AccountModel).where(AccountModel.id == account_id)
@@ -65,9 +63,7 @@ class PostgresAccountRepository:
             # with_for_update() agrega FOR UPDATE al SELECT.
             # populate_existing: tras obtener el lock, sobrescribe la copia vieja
             # que pudiera estar en el identity map de la sesión con la fila actual.
-            statement = statement.with_for_update().execution_options(
-                populate_existing=True
-            )
+            statement = statement.with_for_update().execution_options(populate_existing=True)
         model = (await self._session.execute(statement)).scalar_one_or_none()
         return None if model is None else self._to_entity(model)
 

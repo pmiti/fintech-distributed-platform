@@ -64,8 +64,6 @@ class Money:
         if self.amount >= MAX_AMOUNT:
             raise InvalidAmountError("Amount exceeds the maximum supported value")
         if self.amount != self.amount.quantize(_SMALLEST_UNIT):
-            raise InvalidAmountError(
-                f"Amount cannot have more than {AMOUNT_SCALE} decimal places"
-            )
+            raise InvalidAmountError(f"Amount cannot have more than {AMOUNT_SCALE} decimal places")
         if not isinstance(self.currency, str) or not _CURRENCY_RE.match(self.currency):
             raise InvalidAmountError(f"Invalid currency code: {self.currency!r}")

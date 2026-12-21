@@ -18,6 +18,7 @@ el esquema en ese momento y no importa los modelos: así sigue funcionando aunqu
 los modelos cambien. Riesgo: es la primera revisión, no hay datos que perder; el
 downgrade borra la tabla y sus filas".
 """
+
 from collections.abc import Sequence
 
 import sqlalchemy as sa

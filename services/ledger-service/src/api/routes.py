@@ -44,9 +44,7 @@ def create_router(
         response_model=AccountResponse,
         status_code=status.HTTP_201_CREATED,
     )
-    async def create_account(
-        body: CreateAccountRequest, service: Service
-    ) -> AccountResponse:
+    async def create_account(body: CreateAccountRequest, service: Service) -> AccountResponse:
         account = await service.create_account(body.currency)
         return AccountResponse.from_entity(account)
 

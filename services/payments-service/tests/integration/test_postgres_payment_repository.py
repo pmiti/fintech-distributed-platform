@@ -31,11 +31,11 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from src.infrastructure.config import Settings
 from src.domain.entities import Payment, PaymentStatus
 from src.domain.exceptions import DuplicateIdempotencyKeyError
 from src.domain.repositories import PaymentRepository
 from src.domain.value_objects import Money
+from src.infrastructure.config import Settings
 from src.infrastructure.database import create_engine, create_session_factory
 from src.infrastructure.postgres_repository import PostgresPaymentRepository
 
@@ -72,17 +72,13 @@ async def save(factory: async_sessionmaker[AsyncSession], payment: Payment) -> N
         await repository.save(payment)
 
 
-async def load_by_id(
-    factory: async_sessionmaker[AsyncSession], payment_id: UUID
-) -> Payment | None:
+async def load_by_id(factory: async_sessionmaker[AsyncSession], payment_id: UUID) -> Payment | None:
     async with factory() as session:
         repository: PaymentRepository = PostgresPaymentRepository(session)
         return await repository.get_by_id(payment_id)
 
 
-async def load_by_key(
-    factory: async_sessionmaker[AsyncSession], key: str
-) -> Payment | None:
+async def load_by_key(factory: async_sessionmaker[AsyncSession], key: str) -> Payment | None:
     async with factory() as session:
         repository: PaymentRepository = PostgresPaymentRepository(session)
         return await repository.get_by_idempotency_key(key)

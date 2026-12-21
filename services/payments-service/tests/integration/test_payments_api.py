@@ -95,9 +95,7 @@ async def client(ledger: FakeLedgerService) -> AsyncIterator[AsyncClient]:
     await app.state.engine.dispose()
 
 
-def body(
-    source: UUID, destination: UUID, amount: str = "100.00", **extra: Any
-) -> dict[str, Any]:
+def body(source: UUID, destination: UUID, amount: str = "100.00", **extra: Any) -> dict[str, Any]:
     return {
         "source_account_id": str(source),
         "destination_account_id": str(destination),
@@ -119,9 +117,7 @@ async def post_payment(
 
 
 # --- Creación ------------------------------------------------------------------
-async def test_creates_completed_payment(
-    client: AsyncClient, ledger: FakeLedgerService
-) -> None:
+async def test_creates_completed_payment(client: AsyncClient, ledger: FakeLedgerService) -> None:
     source, destination = uuid4(), uuid4()
     response = await post_payment(client, body(source, destination, "100.5"))
 
@@ -137,9 +133,7 @@ async def test_creates_completed_payment(
     # Un débito al origen y un crédito al destino, con reference_id determinístico.
     assert ledger.operations == [("debit", source), ("credit", destination)]
     payment_id = UUID(data["id"])
-    sent = [
-        httpx_request_json(request)["reference_id"] for request in ledger.requests
-    ]
+    sent = [httpx_request_json(request)["reference_id"] for request in ledger.requests]
     assert sent == [str(uuid5(payment_id, "debit")), str(uuid5(payment_id, "credit"))]
 
 
@@ -297,9 +291,7 @@ async def test_invalid_idempotency_key_returns_422(
     assert ledger.requests == []
 
 
-async def test_same_account_returns_422(
-    client: AsyncClient, ledger: FakeLedgerService
-) -> None:
+async def test_same_account_returns_422(client: AsyncClient, ledger: FakeLedgerService) -> None:
     account = uuid4()
     response = await post_payment(client, body(account, account))
 

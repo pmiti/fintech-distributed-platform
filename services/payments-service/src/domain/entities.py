@@ -61,9 +61,7 @@ class Payment:
         if not idempotency_key.strip():
             raise InvalidIdempotencyKeyError("Idempotency key cannot be empty")
         if source_account_id == destination_account_id:
-            raise SameAccountTransferError(
-                "Source and destination accounts must be different"
-            )
+            raise SameAccountTransferError("Source and destination accounts must be different")
         self._id = payment_id
         self._idempotency_key = idempotency_key
         self._source_account_id = source_account_id

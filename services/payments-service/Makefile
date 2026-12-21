@@ -17,8 +17,8 @@
 #   tests. make migrate migra solo la base de desarrollo.
 # - run necesita payments-db migrada (make migrate) y un .env (ver README). La
 #   llamada al ledger-service solo funciona si éste está levantado (LEDGER_SERVICE_URL).
-# - No hay target lint: el proyecto no configura un linter; el chequeo estático es
-#   typecheck (mypy --strict).
+# - lint no modifica archivos (ruff check + ruff format --check, igual que la CI);
+#   format sí los reescribe. Config en [tool.ruff] de pyproject.toml.
 # - Requiere GNU make instalado (en Ubuntu/WSL: sudo apt install make).
 #
 # Entrevista: "los mismos nombres de target en todos los servicios: quien conoce uno,
@@ -31,7 +31,7 @@ TEST_DATABASE_URL ?= postgresql+asyncpg://payments:payments_dev_password@127.0.0
 
 # Son nombres de tarea, no archivos: sin esto, un archivo llamado "test-all" haría
 # que make considere el target como ya construido.
-.PHONY: test-unit test-integration test-all migrate migrate-test run typecheck
+.PHONY: test-unit test-integration test-all migrate migrate-test run typecheck lint format
 
 # Se limita a tests/unit para que sea unitario aunque tengas TEST_DATABASE_URL
 # exportada en tu shell.
@@ -65,3 +65,14 @@ run:
 # al ejecutar. No necesita base de datos.
 typecheck:
 	uv run mypy
+
+# Es lo mismo que corre la CI: reglas de ruff y verificación del formato, sin escribir.
+lint:
+	uv run ruff check
+	uv run ruff format --check
+
+# Aplica los arreglos automáticos de ruff (imports ordenados, sintaxis moderna) y
+# reformatea. Revisá el diff antes de commitear.
+format:
+	uv run ruff check --fix
+	uv run ruff format
