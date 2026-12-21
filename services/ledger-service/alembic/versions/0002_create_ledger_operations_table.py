@@ -17,6 +17,7 @@ la lógica de la aplicación, la base no deja registrar dos veces la misma
 referencia. La FK a accounts evita operaciones huérfanas. Como en 0001, la
 migración no importa los modelos".
 """
+
 from collections.abc import Sequence
 
 import sqlalchemy as sa

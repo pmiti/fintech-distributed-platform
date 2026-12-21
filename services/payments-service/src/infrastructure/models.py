@@ -57,16 +57,10 @@ class PaymentModel(Base):
     destination_account_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
     # NUMERIC es decimal exacto y SQLAlchemy lo entrega como Decimal; nunca FLOAT.
     # Si cambian AMOUNT_PRECISION/AMOUNT_SCALE hace falta una migración de Alembic.
-    amount: Mapped[Decimal] = mapped_column(
-        Numeric(AMOUNT_PRECISION, AMOUNT_SCALE), nullable=False
-    )
+    amount: Mapped[Decimal] = mapped_column(Numeric(AMOUNT_PRECISION, AMOUNT_SCALE), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     # timezone=True guarda timestamptz; el dominio ya entrega datetimes aware en UTC.
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

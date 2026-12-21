@@ -61,9 +61,7 @@ def recording_handler(seen: list[httpx.Request], status_code: int = 200) -> Hand
 
 
 @pytest.mark.parametrize("operation", ["debit", "credit"])
-async def test_sends_expected_request_to_ledger(
-    seen: list[httpx.Request], operation: str
-) -> None:
+async def test_sends_expected_request_to_ledger(seen: list[httpx.Request], operation: str) -> None:
     gateway, client = make_gateway(recording_handler(seen))
     async with client:
         await getattr(gateway, operation)(ACCOUNT_ID, AMOUNT, REFERENCE_ID)
@@ -73,8 +71,7 @@ async def test_sends_expected_request_to_ledger(
     assert request.method == "POST"
     assert request.url.path == f"/accounts/{ACCOUNT_ID}/{operation}"
     assert request.read() == (
-        b'{"amount":"10.50","currency":"USD","reference_id":"%s"}'
-        % str(REFERENCE_ID).encode()
+        b'{"amount":"10.50","currency":"USD","reference_id":"%s"}' % str(REFERENCE_ID).encode()
     )
 
 
@@ -116,9 +113,7 @@ async def test_translates_error_responses_without_leaking_the_body(
     status_code: int, expected: str, operation: str
 ) -> None:
     def handler(_: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            status_code, json={"detail": "Traceback secret-internal-detail"}
-        )
+        return httpx.Response(status_code, json={"detail": "Traceback secret-internal-detail"})
 
     gateway, client = make_gateway(handler)
     async with client:
@@ -154,4 +149,3 @@ async def test_translates_network_error() -> None:
 
     assert str(raised.value) == "Ledger credit unreachable"
     assert "10.0.0.5" not in str(raised.value)
-

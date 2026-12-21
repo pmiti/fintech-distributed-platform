@@ -123,9 +123,7 @@ class CreatePaymentUseCase:
                 destination_account_id, amount, _step_reference(payment.id, "credit")
             )
         except LedgerOperationError as credit_error:
-            return CreatePaymentResult(
-                await self._compensate(payment, credit_error), created=True
-            )
+            return CreatePaymentResult(await self._compensate(payment, credit_error), created=True)
 
         payment.mark_completed()
         await self._payments.save(payment)
@@ -148,9 +146,7 @@ class CreatePaymentUseCase:
 
     # Devuelve el dinero a la cuenta de origen. El motivo guardado siempre incluye
     # el error del crédito; si la compensación también falla, se agregan ambos.
-    async def _compensate(
-        self, payment: Payment, credit_error: LedgerOperationError
-    ) -> Payment:
+    async def _compensate(self, payment: Payment, credit_error: LedgerOperationError) -> Payment:
         reason = f"Credit failed: {credit_error}"
         try:
             await self._ledger.credit(
@@ -159,9 +155,7 @@ class CreatePaymentUseCase:
                 _step_reference(payment.id, "compensate"),
             )
         except LedgerOperationError as compensation_error:
-            payment.mark_compensation_failed(
-                f"{reason}; compensation failed: {compensation_error}"
-            )
+            payment.mark_compensation_failed(f"{reason}; compensation failed: {compensation_error}")
         else:
             payment.mark_compensated(reason)
         await self._payments.save(payment)

@@ -41,7 +41,6 @@ from src.domain.exceptions import DuplicateIdempotencyKeyError
 from src.domain.value_objects import Money
 from src.infrastructure.models import PaymentModel
 
-
 # Código SQLSTATE estándar de PostgreSQL para una violación de restricción UNIQUE.
 _UNIQUE_VIOLATION = "23505"
 
@@ -59,9 +58,7 @@ class PostgresPaymentRepository:
         return None if model is None else self._to_entity(model)
 
     async def get_by_idempotency_key(self, idempotency_key: str) -> Payment | None:
-        statement = select(PaymentModel).where(
-            PaymentModel.idempotency_key == idempotency_key
-        )
+        statement = select(PaymentModel).where(PaymentModel.idempotency_key == idempotency_key)
         model = (await self._session.execute(statement)).scalar_one_or_none()
         return None if model is None else self._to_entity(model)
 

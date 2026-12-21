@@ -73,14 +73,10 @@ class AccountService:
     # requests simultáneos leerían el mismo saldo y una escritura pisaría a la otra
     # (lost update). El servicio no hace commit: la transacción la controla quien lo
     # invoca.
-    async def credit_account(
-        self, account_id: str, amount: Money, reference_id: UUID
-    ) -> Account:
+    async def credit_account(self, account_id: str, amount: Money, reference_id: UUID) -> Account:
         return await self._apply(account_id, amount, OperationType.CREDIT, reference_id)
 
-    async def debit_account(
-        self, account_id: str, amount: Money, reference_id: UUID
-    ) -> Account:
+    async def debit_account(self, account_id: str, amount: Money, reference_id: UUID) -> Account:
         return await self._apply(account_id, amount, OperationType.DEBIT, reference_id)
 
     async def _apply(
@@ -102,8 +98,7 @@ class AccountService:
             # La moneda no se guarda en la operación: se valida contra la cuenta.
             if not existing.matches(operation) or account.currency != amount.currency:
                 raise IdempotencyConflictError(
-                    f"reference_id {reference_id} was already used "
-                    "with different parameters"
+                    f"reference_id {reference_id} was already used with different parameters"
                 )
             return account  # reintento idéntico: no se toca el saldo
         if operation_type is OperationType.CREDIT:
