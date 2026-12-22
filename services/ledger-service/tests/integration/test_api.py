@@ -283,6 +283,26 @@ async def test_reference_id_reuse_with_other_account_is_409(client: AsyncClient)
     assert await balance_of(client, second) == "0.00"
 
 
+async def test_concurrent_reuse_of_reference_id_across_accounts_is_409(
+    client: AsyncClient,
+) -> None:
+    # Cada request bloquea su propia cuenta (FOR UPDATE), así que no se esperan entre
+    # sí y ninguno ve la operación del otro: la carrera se resuelve en el UNIQUE de
+    # ledger_operations. Con 10 cuentas la colisión ocurre casi siempre.
+    accounts = [await create_account(client) for _ in range(10)]
+    reference_id = uuid4()
+
+    results = await asyncio.gather(
+        *(operate(client, a, "credit", "10.00", reference_id=reference_id) for a in accounts)
+    )
+
+    statuses = sorted(status for status, _ in results)
+    assert statuses == [200] + [409] * 9
+    # Sin efectos parciales: solo una cuenta recibió el crédito.
+    balances = sorted([await balance_of(client, a) for a in accounts])
+    assert balances == ["0.00"] * 9 + ["10.00"]
+
+
 async def test_reference_id_reuse_with_other_operation_is_409(client: AsyncClient) -> None:
     account_id = await create_account(client)
     reference_id = uuid4()

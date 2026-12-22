@@ -31,18 +31,27 @@ EN LA ENTREVISTA (SELECT ... FOR UPDATE)
 - El lock NO da idempotencia por sí solo: para eso el caso de uso consulta
   ledger_operations (UNIQUE sobre reference_id) tras bloquear la cuenta, en la misma
   transacción. Si dos requests con el mismo reference_id llegan a cuentas distintas,
-  el UNIQUE rechaza el segundo INSERT (IntegrityError) y se hace rollback.
+  bloquean filas distintas y ninguno ve la operación del otro: el UNIQUE rechaza el
+  segundo INSERT. record_operation traduce ese IntegrityError a
+  IdempotencyConflictError (409) y la transacción se revierte entera, sin efectos
+  parciales. Solo se traduce el UNIQUE de reference_id: cualquier otra violación
+  (clave foránea, CHECK) sigue siendo un error inesperado (500) para no ocultar bugs.
 """
 
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domain.entities import Account
+from src.domain.exceptions import IdempotencyConflictError
 from src.domain.operations import LedgerOperation, OperationType
 from src.domain.value_objects import Money
 from src.infrastructure.models import AccountModel, LedgerOperationModel
+
+# Nombre del índice único sobre reference_id (convención de nombres de models.py).
+REFERENCE_ID_UNIQUE = "ix_ledger_operations_reference_id"
 
 
 class PostgresAccountRepository:
@@ -98,7 +107,18 @@ class PostgresAccountRepository:
                 amount=operation.amount,
             )
         )
-        await self._session.flush()
+        try:
+            await self._session.flush()
+        except IntegrityError as error:
+            # El mensaje de Postgres incluye el nombre de la restricción violada.
+            if REFERENCE_ID_UNIQUE not in str(error.orig):
+                raise
+            # Otro request registró este reference_id entre nuestro chequeo y el
+            # INSERT. Se levanta el error de dominio; quien controla la transacción
+            # (provide_session) hace el rollback del saldo.
+            raise IdempotencyConflictError(
+                f"reference_id {operation.reference_id} was already used with different parameters"
+            ) from error
 
     @staticmethod
     def _to_entity(model: AccountModel) -> Account:

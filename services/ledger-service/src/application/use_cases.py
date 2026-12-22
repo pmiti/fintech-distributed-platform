@@ -88,9 +88,9 @@ class AccountService:
     ) -> Account:
         # Se bloquea la cuenta ANTES de consultar la operación: dos reintentos
         # simultáneos sobre la misma cuenta se serializan y el segundo ya ve la
-        # operación del primero. Limitación: dos requests con el mismo reference_id
-        # sobre cuentas distintas chocan en el UNIQUE de la base (error 500, sin
-        # efectos parciales por el rollback), no en este chequeo.
+        # operación del primero. Dos requests con el mismo reference_id sobre cuentas
+        # distintas no se serializan: pasan este chequeo y el segundo choca en el UNIQUE
+        # de la base, que el repositorio traduce a IdempotencyConflictError (409).
         account = await self._load(account_id, for_update=True)
         operation = LedgerOperation(reference_id, account_id, operation_type, amount.amount)
         existing = await self._reader.get_operation(reference_id)
