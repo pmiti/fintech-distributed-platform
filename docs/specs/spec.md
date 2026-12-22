@@ -119,7 +119,7 @@ aceptación (tests) y un checkpoint de revisión humana antes del commit".
 - **Checkpoint**: frenar y esperar revisión.
 
 ### Etapa 3 — ledger: `reference_id` reutilizado en otra cuenta responde 409
-- [ ] Hoy, dos requests con el mismo `reference_id` sobre cuentas distintas chocan en el
+- [x] Hoy, dos requests con el mismo `reference_id` sobre cuentas distintas chocan en el
       UNIQUE de `ledger_operations` y terminan en 500.
 - **Alcance**: traducir ese `IntegrityError` a `IdempotencyConflictError` (409) sin
       efectos parciales. **Fuera**: cambiar el modelo de idempotencia.
