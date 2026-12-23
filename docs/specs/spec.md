@@ -26,6 +26,8 @@ aceptación (tests) y un checkpoint de revisión humana antes del commit".
 - Se trabaja **una etapa por vez**, en orden.
 - Cada etapa termina con sus tests en verde y un **Checkpoint**: se frena, se reportan
   los cambios y se espera la revisión humana antes de `git add`, commit o avanzar.
+- El último commit de la rama de cada etapa marca su checkbox `[x]` en este archivo
+  (mismo PR, sin abrir una rama aparte solo para eso).
 - Tests (desde la carpeta del servicio):
   - **Unitarios**: `make test-unit` (o `uv run pytest`). Para `domain/` y `application/`.
   - **Integración**: `make test-all` (unit + integración contra la base descartable
@@ -128,7 +130,7 @@ aceptación (tests) y un checkpoint de revisión humana antes del commit".
 - **Checkpoint**: frenar y esperar revisión.
 
 ### Etapa 4 — payments: confirmar el pago PENDING antes de llamar al ledger
-- [ ] Hoy toda la saga corre en una transacción: si el proceso cae a mitad, el
+- [x] Hoy toda la saga corre en una transacción: si el proceso cae a mitad, el
       rollback borra el PENDING y un débito ya hecho queda sin rastro local.
 - **Alcance**: persistir el PENDING en su propia transacción (commit) y guardar el
       estado final en otra; no mantener la conexión abierta durante la llamada HTTP.
