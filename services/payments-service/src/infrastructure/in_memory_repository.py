@@ -27,9 +27,10 @@ Límites honestos:
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
-from src.domain.entities import Payment
+from src.domain.entities import Payment, PaymentStatus
 from src.domain.exceptions import LedgerOperationError
 from src.domain.value_objects import Money
 
@@ -49,6 +50,18 @@ class InMemoryPaymentRepository:
     async def get_by_idempotency_key(self, idempotency_key: str) -> Payment | None:
         payment_id = self._id_by_key.get(idempotency_key)
         return None if payment_id is None else await self.get_by_id(payment_id)
+
+    # Cumple PendingPaymentFinder: filtra y ordena en memoria, devuelve copias.
+    async def list_pending_older_than(self, cutoff: datetime, limit: int) -> list[Payment]:
+        pending = sorted(
+            (
+                payment
+                for payment in self._payments.values()
+                if payment.status is PaymentStatus.PENDING and payment.created_at < cutoff
+            ),
+            key=lambda payment: payment.created_at,
+        )
+        return [self._copy(payment) for payment in pending[:limit]]
 
     async def save(self, payment: Payment) -> None:
         self._payments[payment.id] = self._copy(payment)
