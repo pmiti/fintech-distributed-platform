@@ -1,7 +1,7 @@
 # Imagen de ledger-service (entorno: empaquetado).
 # Responsabilidad: construir la imagen de ejecución del servicio.
 # POO/SOLID: no aplica POO. S por etapa: builder instala y runtime ejecuta.
-# Entrevista: "multi-stage y usuario no-root: imagen sin uv, tests ni
+# Notas: "multi-stage y usuario no-root: imagen sin uv, tests ni
 # dependencias de desarrollo, y con menos privilegios".
 
 # --- Etapa de build: instala las dependencias de producción bloqueadas ---------

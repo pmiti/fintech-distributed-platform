@@ -14,7 +14,7 @@
 #   subirla a mano cuando se actualice Ruff.
 # - Los hooks no corren mypy ni tests: son lentos y viven en `make typecheck` y la CI.
 #
-# Entrevista: "el mismo linter en local y en la CI, con la versión fijada, para que el
+# Notas: "el mismo linter en local y en la CI, con la versión fijada, para que el
 # 'en mi máquina pasa' no exista".
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit

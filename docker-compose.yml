@@ -20,7 +20,7 @@
 #   huérfanos y autenticación JWT.
 #
 # POO/SOLID: no aplica POO. S: un contenedor por responsabilidad (base y API).
-# Entrevista: "cada servicio es dueño de su base; el entorno se levanta igual en
+# Notas: "cada servicio es dueño de su base; el entorno se levanta igual en
 # cualquier máquina".
 #
 # COMANDOS (desde la raíz)

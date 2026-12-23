@@ -15,7 +15,7 @@ LIMITACIONES
 - El orden de las etapas pendientes es una propuesta: se puede reordenar.
 - Las etapas se revisaron contra prácticas actuales de la industria el 2026-12-18.
 
-Entrevista: "trabajo por especificación: cada etapa tiene alcance, criterio de
+Notas: "trabajo por especificación: cada etapa tiene alcance, criterio de
 aceptación (tests) y un checkpoint de revisión humana antes del commit".
 -->
 

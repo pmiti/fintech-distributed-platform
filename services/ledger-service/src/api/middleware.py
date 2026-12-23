@@ -11,7 +11,7 @@ POO / SOLID
 - Composición: recibe la app interna por el constructor.
 - S: solo trazabilidad y red de seguridad ante errores no manejados.
 
-EN LA ENTREVISTA
+NOTAS
 - "El correlation ID permite seguir un request en los logs de todos los
   servicios. Cuando este servicio llame a otro, deberá reenviar el header (aún no
   hay llamadas salientes)".

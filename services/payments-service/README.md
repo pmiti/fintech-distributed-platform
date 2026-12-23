@@ -12,7 +12,7 @@ Cubre endpoints, configuración local, migraciones, ejecución, tests y chequeo 
 Falta la sección de despliegue. Redis (idempotencia rápida/broker) y la recuperación de
 pagos PENDING huérfanos están pendientes; ver "Limitaciones conocidas".
 
-Entrevista: "cada servicio documenta cómo se prueba y qué infraestructura necesita".
+Notas: "cada servicio documenta cómo se prueba y qué infraestructura necesita".
 -->
 
 # payments-service

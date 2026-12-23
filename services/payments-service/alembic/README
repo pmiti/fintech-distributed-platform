@@ -7,6 +7,6 @@ las revisiones del esquema.
 POO / SOLID
 No hay clases. S: cada archivo tiene una única función.
 
-EN LA ENTREVISTA
+NOTAS
 "El esquema se versiona junto al código y se puede reproducir en cualquier
 entorno con 'alembic upgrade head'".

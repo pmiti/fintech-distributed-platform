@@ -1,7 +1,7 @@
 # Metadatos y dependencias del servicio (entorno).
 # Responsabilidad: declarar la versión de Python, las dependencias, pytest, mypy y ruff.
 # POO/SOLID: no aplica POO. Cada servicio declara sus propias dependencias.
-# Entrevista: "uv.lock fija las versiones exactas, para builds reproducibles".
+# Notas: "uv.lock fija las versiones exactas, para builds reproducibles".
 # Dominio y aplicación son Python puro (sin dependencias). Las de runtime son de
 # infraestructura y api: SQLAlchemy + asyncpg (persistencia), Alembic (migraciones),
 # pydantic-settings (configuración 12-Factor), FastAPI + uvicorn (capa web) y httpx

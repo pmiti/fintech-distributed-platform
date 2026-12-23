@@ -11,7 +11,7 @@ POO / SOLID
   subtract().
 - S: Money solo se ocupa de la aritmética y de las reglas de monto y moneda.
 
-EN LA ENTREVISTA
+NOTAS
 "Make illegal states unrepresentable: la validación del constructor impide crear
 un Money negativo, no finito o con un código mal formado, así que el resto del
 código no vuelve a comprobarlo. Las operaciones devuelven un Money nuevo, lo que

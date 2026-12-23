@@ -10,7 +10,7 @@ POO / SOLID
 - S: orquesta; las reglas viven en Account y Money.
 - Composición: el servicio "tiene" repositorios, no hereda de ellos.
 
-EN LA ENTREVISTA
+NOTAS
 "Lo testeo sin framework ni base de datos inyectando el repositorio en memoria, y
 cambiar PostgreSQL por otra tecnología no toca esta capa".
 Contrato de transacción: el servicio NO abre ni confirma transacciones. Quien lo

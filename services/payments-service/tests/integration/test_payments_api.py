@@ -13,7 +13,7 @@ POO / SOLID
   propia base y su propio ledger simulado.
 - L: el ledger simulado sustituye al real porque habla el mismo contrato HTTP.
 
-EN LA ENTREVISTA
+NOTAS
 "El test de concurrencia dispara dos POST simultáneos con la misma clave: el UNIQUE
 de la base serializa las inserciones, el perdedor reintenta y recibe el pago del
 ganador. Resultado esperado: un 201, un 200, el mismo id y UNA sola pareja

@@ -10,7 +10,7 @@ POO / SOLID
   agregaría un servicio nuevo.
 - O: el comportamiento se extiende con subclases, sin tocar la tabla de errors.py.
 
-EN LA ENTREVISTA
+NOTAS
 "Arma una app FastAPI mínima en memoria con httpx.ASGITransport: no necesita
 base de datos ni servidor, así que corre como test unitario".
 Precisión: la app de prueba no incluye CorrelationIdMiddleware; con

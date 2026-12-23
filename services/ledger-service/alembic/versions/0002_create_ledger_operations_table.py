@@ -11,7 +11,7 @@ que los reintentos de payments-service sean idempotentes.
 POO / SOLID
 No define clases. S: una revisión representa un único cambio de esquema.
 
-EN LA ENTREVISTA
+NOTAS
 "El UNIQUE sobre reference_id es la garantía final de idempotencia: aunque falle
 la lógica de la aplicación, la base no deja registrar dos veces la misma
 referencia. La FK a accounts evita operaciones huérfanas. Como en 0001, la

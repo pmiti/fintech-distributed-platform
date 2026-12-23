@@ -9,7 +9,7 @@ POO / SOLID
 - D: depende de las abstracciones y entidades del dominio.
 - Protocol sin herencia: cumple el contrato solo por sus firmas.
 
-EN LA ENTREVISTA
+NOTAS
 "Es un fake: una implementación real y simple que permite tests rápidos sin base
 de datos ni mocks frágiles".
 "Guarda y devuelve copias, como una base real: un cambio que no pasa por save() no

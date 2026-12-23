@@ -15,7 +15,7 @@ POO / SOLID
   COMPLETED, FAILED, COMPENSATED y COMPENSATION_FAILED son terminales.
 - S: reglas de un pago; nada de persistencia, HTTP ni llamadas al ledger.
 
-EN LA ENTREVISTA
+NOTAS
 "Tell, don't ask: el caso de uso no escribe payment.status = ...; le pide al pago que
 se marque como fallido y el pago decide si esa transición es legal. Así no hay un
 modelo anémico y no se puede pasar de COMPLETED a FAILED por error".

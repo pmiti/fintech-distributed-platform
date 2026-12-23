@@ -13,7 +13,7 @@ POO / SOLID
 - S: solo persistencia; las reglas del pago viven en Payment y Money.
 - Patrón Repository + Data Mapper (_to_entity / _to_model).
 
-EN LA ENTREVISTA
+NOTAS
 - Una transacción corta por operación: recibe la fábrica de sesiones y cada método
   abre su sesión, hace COMMIT al salir y la libera. Así save(PENDING) queda durable
   ANTES de llamar al ledger y no se retiene una conexión durante el HTTP. Costo:

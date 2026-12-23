@@ -15,7 +15,7 @@ POO / SOLID
   (no se parte en Reader/Writer como en ledger-service) porque aún no hay un
   consumidor que necesite solo una mitad.
 
-EN LA ENTREVISTA
+NOTAS
 "Protocol es duck typing verificable por mypy (make typecheck lo ejecuta). En
 ejecución Python no comprueba nada; con ABC exigiría herencia explícita. Elegí
 Protocol para que los adaptadores no dependan de una clase base".

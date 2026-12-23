@@ -10,7 +10,7 @@ POO/SOLID: no aplica.
 LIMITACIONES
 Cubre movimientos, configuración local, migraciones, tests y chequeo de tipos. Falta la sección de despliegue.
 
-Entrevista: "cada servicio documenta cómo se prueba y qué infraestructura necesita".
+Notas: "cada servicio documenta cómo se prueba y qué infraestructura necesita".
 -->
 
 # ledger-service

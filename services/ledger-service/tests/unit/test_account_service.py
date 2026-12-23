@@ -13,7 +13,7 @@ POO / SOLID
   lugar del repositorio de PostgreSQL.
 - Las fixtures se anotan con el protocolo AccountRepository, no con la clase.
 
-EN LA ENTREVISTA
+NOTAS
 "Son tests de comportamiento contra el servicio real con un fake, sin mocks
 frágiles atados a qué métodos se llaman. Como el fake guarda copias, un save()
 olvidado en credit/debit haría fallar estos tests. No prueban concurrencia ni

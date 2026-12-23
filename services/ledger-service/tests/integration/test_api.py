@@ -10,7 +10,7 @@ POO / SOLID
 - D: cada test arma la app con create_app(Settings(...)) y su propia base.
 - Polimorfismo: Capture hereda de logging.Handler y sobrescribe emit().
 
-EN LA ENTREVISTA (evidencia del bloqueo, con 25 requests concurrentes)
+NOTAS (evidencia del bloqueo, con 25 requests concurrentes)
 - Sin FOR UPDATE: los 25 débitos de 10 sobre saldo 100 respondieron 200 (debían
   ser 10) y, tras 25 créditos de 1.00, el saldo fue 2.00 en vez de 25.00.
 - Con FOR UPDATE: 10 débitos OK + 15 con 409 y saldo 0.00; créditos = 25.00.

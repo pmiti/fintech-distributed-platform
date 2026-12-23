@@ -9,7 +9,7 @@ POO / SOLID
 - S: solo configura y ejecuta migraciones.
 - D: reutiliza get_settings(); no hay credenciales en alembic.ini.
 
-EN LA ENTREVISTA
+NOTAS
 "--autogenerate compara Base.metadata con la base real y propone la migración;
 siempre la reviso a mano, porque un rename aparece como drop + add y se perderían
 datos. 'alembic check' avisa si cambiaron los modelos y falta una migración".

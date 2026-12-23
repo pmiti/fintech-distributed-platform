@@ -10,7 +10,7 @@ POO / SOLID
   HttpLedgerGateway lo cumple.
 - D: el gateway recibe un httpx.AsyncClient; el test le inyecta un transport falso.
 
-EN LA ENTREVISTA
+NOTAS
 "MockTransport ejecuta el cliente httpx real (serialización, headers, excepciones)
 y solo reemplaza la red: prueba el adaptador de verdad, sin mocks atados a
 implementación. Verifico también que el mensaje de error no filtra el cuerpo de la

@@ -15,7 +15,7 @@ LIMITACIONES
 - "Ejecutar el sistema" cubre solo lo implementado (APIs del ledger y de pagos con
   sus bases).
 
-Entrevista: "lo común (clonar, infraestructura, convenciones) se documenta una vez en
+Notas: "lo común (clonar, infraestructura, convenciones) se documenta una vez en
 la raíz; lo propio de cada servicio, junto a su código, para que no se desactualicen
 N copias".
 -->

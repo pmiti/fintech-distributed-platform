@@ -7,7 +7,7 @@ float, NaN/Infinity, más de 2 decimales, tope 10^16 y monedas mal formadas.
 POO / SOLID
 No aplica: son pruebas de una clase sin dependencias.
 
-EN LA ENTREVISTA
+NOTAS
 "Cada regla del constructor tiene su test, incluido el borde exacto del tope
 (10^16 - 0.01 entra, 10^16 no)".
 

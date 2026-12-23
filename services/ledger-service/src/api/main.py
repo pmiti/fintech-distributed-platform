@@ -20,7 +20,7 @@ middleware (Correlation-ID) -> router (valida con Pydantic) -> provide_session
 abre la transacción -> AccountService -> PostgresAccountRepository -> COMMIT ->
 respuesta.
 
-EN LA ENTREVISTA
+NOTAS
 "No uso un framework de DI aparte: me alcanza con Depends de FastAPI y closures
 dentro de la factory".
 """

@@ -13,7 +13,7 @@ LIMITACIONES
 - No crea la base: tiene que existir (la crea docker compose al inicializar el volumen).
 - Solo avanza migraciones: no hace downgrade ni borra tablas o filas existentes.
 
-EN LA ENTREVISTA
+NOTAS
 "La suite prepara su propio esquema con las mismas migraciones que producción: si una
 migración se rompe, fallan los tests, y local y CI se preparan igual".
 """

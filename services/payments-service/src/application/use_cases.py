@@ -39,7 +39,7 @@ se reintenta sola; hay que usar otra clave). Con parámetros distintos se lanza
 IdempotencyConflictError. El Payment se construye ANTES de buscar la clave para que
 una entrada inválida se rechace siempre, exista o no la clave.
 
-EN LA ENTREVISTA
+NOTAS
 "Primero persisto el intento en PENDING y después toco el ledger: si el proceso cae a
 mitad de la saga queda un rastro del dinero en vuelo. Lo testeo con fakes
 configurables, sin mocks atados a qué métodos se llaman".

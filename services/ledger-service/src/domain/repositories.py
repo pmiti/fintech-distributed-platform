@@ -12,7 +12,7 @@ POO / SOLID
 - typing.Protocol (polimorfismo sin herencia): una clase cumple el protocolo si
   tiene métodos con firmas compatibles, sin declararlo ni heredar de él.
 
-EN LA ENTREVISTA
+NOTAS
 "Protocol es duck typing verificable por un type checker (mypy, pyright). En
 ejecución Python no comprueba nada. Con ABC exigiría herencia explícita y fallaría
 al instanciar una clase incompleta; elegí Protocol para que los adaptadores no

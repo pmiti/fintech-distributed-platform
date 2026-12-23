@@ -13,7 +13,7 @@ POO / SOLID
   Money en el dominio, así que todo Account que llega aquí ya cabe en la columna.
 - Patrón Repository + Data Mapper (_to_entity / _to_model).
 
-EN LA ENTREVISTA (SELECT ... FOR UPDATE)
+NOTAS (SELECT ... FOR UPDATE)
 - Problema (lost update): saldo 100; dos requests leen 100, ambos validan y ambos
   escriben. Se entrega dinero dos veces y una escritura pisa a la otra. Validar en
   el dominio no basta: cada request valida contra un dato ya viejo. El CHECK

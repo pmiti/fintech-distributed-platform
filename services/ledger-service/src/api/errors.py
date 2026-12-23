@@ -11,7 +11,7 @@ POO / SOLID
 - O: para mapear un error nuevo se agrega una entrada a la tabla, sin cambiar el
   handler.
 
-EN LA ENTREVISTA
+NOTAS
 "409 es un conflicto con el estado actual del recurso; 422 es una entrada que no
 se puede procesar. El dominio no conoce ninguno de los dos".
 Detalle: la búsqueda recorre el MRO de la excepción, así que una subclase de un

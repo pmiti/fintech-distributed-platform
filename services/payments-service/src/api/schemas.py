@@ -9,7 +9,7 @@ POO / SOLID
   distintos son reglas del dominio (Money, Payment).
 - I: cada operación tiene un esquema con solo los campos que necesita.
 
-EN LA ENTREVISTA
+NOTAS
 "El dinero viaja como string ('10.50'). Un número JSON con decimales se parsea como
 float y puede perder precisión, así que se rechaza. La Idempotency-Key NO va en el
 body sino en un header: es metadato del request, no parte del recurso".

@@ -9,7 +9,7 @@ POO / SOLID
 - Inmutabilidad: frozen=True impide cambiar la configuración en ejecución.
 - S: es el punto donde se define la configuración de la aplicación.
 
-EN LA ENTREVISTA
+NOTAS
 "Es la práctica 12-factor: la configuración viene del entorno y no hay
 credenciales en el código. Si falta DATABASE_URL, falla al arrancar (fail fast)".
 """

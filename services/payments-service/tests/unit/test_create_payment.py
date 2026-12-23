@@ -12,7 +12,7 @@ POO / SOLID
 - Las fixtures se anotan con los protocolos del dominio, no con las clases: mypy
   comprueba que los fakes cumplen el contrato.
 
-EN LA ENTREVISTA
+NOTAS
 "Son tests de comportamiento contra el caso de uso real con fakes, sin mocks frágiles.
 Verifico el resultado (estado del pago) y la secuencia de llamadas al ledger, que es
 lo que importa en una saga: que el dinero que sale, vuelva. No prueban concurrencia

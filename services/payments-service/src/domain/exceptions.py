@@ -10,7 +10,7 @@ POO / SOLID
 - S: este módulo solo define errores.
 - O: un error nuevo se agrega sin modificar los existentes.
 
-EN LA ENTREVISTA
+NOTAS
 "Uso una jerarquía propia en vez de ValueError o de HTTPException: la primera no
 distingue un error de negocio de un bug, y la segunda acoplaría el dominio al
 framework web".

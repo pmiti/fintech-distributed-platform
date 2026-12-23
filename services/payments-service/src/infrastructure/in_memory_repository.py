@@ -11,7 +11,7 @@ POO / SOLID
 - Protocol sin herencia: cumplen los contratos solo por sus firmas (mypy lo verifica
   en las fixtures de los tests, que los anotan con el protocolo).
 
-EN LA ENTREVISTA
+NOTAS
 "Son fakes: implementaciones reales y simples, no mocks. Guardan y devuelven COPIAS
 (vía Payment.restore), como una base real: un cambio que no pasa por save() no se
 persiste, así que un test detecta un save() olvidado".

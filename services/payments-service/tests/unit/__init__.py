@@ -5,7 +5,7 @@ Agrupar las pruebas rápidas de dominio y aplicación, que usan fakes en memoria
 
 POO / SOLID: no aplica.
 
-EN LA ENTREVISTA
+NOTAS
 "Corren en milisegundos y en cualquier máquina; los de integración llegarán con
 PostgreSQL".
 """

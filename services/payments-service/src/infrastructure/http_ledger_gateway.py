@@ -13,7 +13,7 @@ POO / SOLID
   httpx.MockTransport, sin red.
 - S: solo transporte y traducción de errores; la saga vive en el caso de uso.
 
-EN LA ENTREVISTA
+NOTAS
 - "Todo lo que no sea un 2xx es un LedgerOperationError, y el mensaje que sube es
   seguro: solo dice qué pasó (código y categoría), nunca el cuerpo de la respuesta ni
   la excepción de httpx, que pueden traer URLs o detalles internos. El detalle

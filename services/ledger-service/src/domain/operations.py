@@ -15,7 +15,7 @@ POO / SOLID
 - No usa Money a propósito: la moneda ya la fija la cuenta, y la tabla solo guarda
   el monto (NUMERIC). Es una limitación consciente, no un olvido.
 
-EN LA ENTREVISTA
+NOTAS
 "Idempotencia = mismo reference_id, mismo efecto. Si el reintento trae otros datos
 no es un reintento sino un error del cliente, por eso se responde 409 y no se
 aplica nada".

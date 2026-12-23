@@ -21,7 +21,7 @@
 #   format sí los reescribe. Config en [tool.ruff] de pyproject.toml.
 # - Requiere GNU make instalado (en Ubuntu/WSL: sudo apt install make).
 #
-# Entrevista: "los mismos nombres de target en todos los servicios: quien conoce uno,
+# Notas: "los mismos nombres de target en todos los servicios: quien conoce uno,
 # conoce los demás; la URL de la base de test se fija en un único lugar".
 
 # ?= permite sobrescribirla: make test-all TEST_DATABASE_URL=postgresql+asyncpg://...

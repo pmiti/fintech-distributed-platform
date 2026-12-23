@@ -18,7 +18,7 @@
 # - Las actions se fijan por SHA (Dependabot los actualiza); la imagen de actionlint
 #   se fija por versión y hay que subirla a mano.
 #
-# Entrevista: "el pipeline corre los mismos targets de make que uso en local, con la
+# Notas: "el pipeline corre los mismos targets de make que uso en local, con la
 # misma imagen de Postgres que compose; en un PR solo verifica lo que cambió y un único
 # check final resume todo, así un job salteado no bloquea el merge".
 name: CI

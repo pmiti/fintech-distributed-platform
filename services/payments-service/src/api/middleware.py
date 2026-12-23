@@ -11,7 +11,7 @@ POO / SOLID
 - Composición: recibe la app interna por el constructor.
 - S: solo trazabilidad y red de seguridad ante errores no manejados.
 
-EN LA ENTREVISTA
+NOTAS
 - "El correlation ID permite seguir un request en los logs de todos los servicios.
   Este servicio lo reenvía al ledger-service desde HttpLedgerGateway
   (infrastructure), leyéndolo del mismo ContextVar".

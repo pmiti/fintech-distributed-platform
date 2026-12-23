@@ -10,7 +10,7 @@ POO / SOLID
 No define clases. La separación en paquetes es la base de S (responsabilidad
 única por capa) y de D (el dominio no depende de detalles técnicos).
 
-EN LA ENTREVISTA
+NOTAS
 "La regla clave es la dirección de las dependencias: el dominio no importa
 FastAPI ni SQLAlchemy, así puedo cambiarlos sin tocar las reglas de negocio".
 """

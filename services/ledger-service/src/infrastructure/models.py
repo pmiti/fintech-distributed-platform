@@ -10,7 +10,7 @@ POO / SOLID
 - D: la precisión de la columna se toma de las constantes del dominio (Money); la
   infraestructura se adapta a la regla de negocio, no al revés.
 
-EN LA ENTREVISTA
+NOTAS
 "Modelo ORM no es entidad de dominio. Separarlos cuesta una traducción en el
 repositorio, pero el dominio no queda atado al esquema ni a SQLAlchemy".
 """

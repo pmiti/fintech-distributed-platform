@@ -1,6 +1,6 @@
 ## Plantilla que Alembic usa para generar cada revisión (entorno: migraciones).
 ## POO/SOLID: no define clases; S: solo da la forma de una revisión.
-## Entrevista: "una plantilla común hace que toda migración nazca con upgrade(),
+## Notas: "una plantilla común hace que toda migración nazca con upgrade(),
 ## downgrade() y los apartados didácticos". Las líneas con ## no se copian.
 """${message}
 
@@ -14,7 +14,7 @@ TODO: explicar en español qué cambia esta revisión.
 POO / SOLID
 TODO: principios que aplican (o por qué no aplican).
 
-EN LA ENTREVISTA
+NOTAS
 TODO: cómo defender el cambio y qué riesgo tiene para los datos.
 """
 from typing import Sequence, Union

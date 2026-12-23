@@ -11,7 +11,7 @@ POO / SOLID
   en __post_init__; el resto del código no vuelve a comprobarla.
 - S: Money solo se ocupa de las reglas de monto y moneda.
 
-EN LA ENTREVISTA
+NOTAS
 "Make illegal states unrepresentable: no se puede construir un Money cero,
 negativo, no finito, con más de 2 decimales o con un código de moneda mal formado".
 Diferencias con el Money de ledger-service (copia deliberada, no librería compartida

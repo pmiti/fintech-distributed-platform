@@ -9,7 +9,7 @@ POO / SOLID
 - S: solo formato y configuración de logs.
 - O: se cambia la salida con un formatter, sin tocar las llamadas a logger.
 
-EN LA ENTREVISTA
+NOTAS
 "Una línea JSON por evento permite filtrar por campo (correlation_id,
 status_code) en herramientas de observabilidad".
 """

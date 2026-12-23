@@ -10,7 +10,7 @@ Crea la tabla accounts.
 POO / SOLID
 No define clases. S: una revisión representa un único cambio de esquema.
 
-EN LA ENTREVISTA
+NOTAS
 "El dinero se guarda como NUMERIC(18,2), nunca float, y el CHECK balance >= 0 es
 defensa en profundidad. La migración describe el esquema en ese momento y no
 importa los modelos: así sigue funcionando aunque los modelos cambien".

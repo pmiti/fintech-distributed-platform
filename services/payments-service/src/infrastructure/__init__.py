@@ -7,6 +7,6 @@ base de datos y el cliente HTTP del ledger llegarán en etapas siguientes.
 POO / SOLID
 D: esta capa depende del dominio, nunca al revés.
 
-EN LA ENTREVISTA
+NOTAS
 "Son adaptadores: se pueden reemplazar sin reescribir las reglas de negocio".
 """

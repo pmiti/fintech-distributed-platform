@@ -12,7 +12,7 @@
 # - Nada se mergea solo: cada PR requiere revisión.
 # - Un servicio nuevo hay que agregarlo acá.
 #
-# Entrevista: "fijo versiones para builds reproducibles y automatizo el aviso de
+# Notas: "fijo versiones para builds reproducibles y automatizo el aviso de
 # actualización, para que fijar no signifique quedarse atrás".
 version: 2
 updates:

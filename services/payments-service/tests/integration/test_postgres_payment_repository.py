@@ -11,7 +11,7 @@ POO / SOLID
   PostgresPaymentRepository dejara de cumplirlo, make typecheck falla.
 - D: el repositorio recibe la fábrica de sesiones; no crea su conexión.
 
-EN LA ENTREVISTA
+NOTAS
 "Un fake en memoria no prueba el SQL, los tipos NUMERIC/timestamptz ni el UNIQUE;
 por eso hay tests contra Postgres real. Cada operación del repositorio abre su propia
 transacción: tras save() el dato ya es durable, que es lo que necesita la saga".

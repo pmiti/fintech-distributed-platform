@@ -29,7 +29,7 @@ El engine y el httpx.AsyncClient se crean aquí (no abren conexiones hasta usars
 se comparten entre requests: el pool de cada uno se reutiliza. El lifespan los cierra
 al apagar. Con httpx.ASGITransport (tests) el lifespan no corre: el test los cierra.
 
-EN LA ENTREVISTA
+NOTAS
 "No uso un framework de DI aparte: me alcanza con closures dentro de la factory. El
 ledger_transport opcional es la costura de pruebas: en los tests el ledger es un
 httpx.MockTransport, con el HttpLedgerGateway real y sin red".

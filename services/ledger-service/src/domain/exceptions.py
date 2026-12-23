@@ -13,7 +13,7 @@ POO / SOLID
   tenga un código HTTP propio hay que sumarlo a la tabla de api/errors.py; si no,
   responde 500.
 
-EN LA ENTREVISTA
+NOTAS
 "Uso una jerarquía propia en vez de ValueError o de HTTPException: la primera no
 distingue un error de negocio de un bug, y la segunda acoplaría el dominio al
 framework web".

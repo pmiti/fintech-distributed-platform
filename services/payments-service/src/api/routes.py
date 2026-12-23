@@ -27,7 +27,7 @@ ahora la clave existe, así que el caso de uso devuelve el pago ganador (200) o 
 IdempotencyConflictError (409). Nunca llega a 500 por esta carrera, y el perdedor no
 llega a llamar al ledger (falla en el primer save, antes del débito).
 
-EN LA ENTREVISTA
+NOTAS
 "Los endpoints son delgados: traducen HTTP a dominio (Money) y dominio a HTTP
 (PaymentResponse)".
 Límites: el PENDING se confirma en su propia transacción antes de llamar al ledger y el

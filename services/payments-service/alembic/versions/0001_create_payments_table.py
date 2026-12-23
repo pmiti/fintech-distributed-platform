@@ -10,7 +10,7 @@ Crea la tabla payments y su índice único sobre idempotency_key.
 POO / SOLID
 No define clases. S: una revisión representa un único cambio de esquema.
 
-EN LA ENTREVISTA
+NOTAS
 "El dinero se guarda como NUMERIC(18,2), nunca float. El índice UNIQUE sobre
 idempotency_key es la red de seguridad de la idempotencia: aunque dos requests
 pasen el chequeo previo, la base rechaza el segundo INSERT. La migración describe

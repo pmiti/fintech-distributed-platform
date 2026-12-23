@@ -6,7 +6,7 @@ Orquestar el dominio para cumplir cada operación del sistema.
 POO / SOLID
 D: depende de las abstracciones del dominio, no de la infraestructura.
 
-EN LA ENTREVISTA
+NOTAS
 "Un caso de uso coordina (cargar, operar, guardar); las reglas siguen en el
 dominio".
 """

@@ -8,7 +8,7 @@ terminales (el pago queda intacto) y restore().
 POO / SOLID
 No aplica: son pruebas de una entidad sin dependencias.
 
-EN LA ENTREVISTA
+NOTAS
 "Pruebo la máquina de estados completa con parametrize: desde cada estado terminal,
 cada transición posible debe fallar y no modificar el pago".
 

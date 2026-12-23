@@ -14,7 +14,7 @@ POO / SOLID
   duplicarlas.
 - S: contiene reglas de negocio de una cuenta; nada de persistencia ni HTTP.
 
-EN LA ENTREVISTA
+NOTAS
 "Tell, don't ask: el servicio no lee el saldo para decidir; le pide a la cuenta
 que debite y ella decide. Así evito un modelo anémico, donde las reglas terminan
 repartidas por los servicios".

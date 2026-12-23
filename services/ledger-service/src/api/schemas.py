@@ -9,7 +9,7 @@ POO / SOLID
   dominio.
 - I: cada operación tiene un esquema con solo los campos que necesita.
 
-EN LA ENTREVISTA
+NOTAS
 "El dinero viaja como string ('10.50'). Un número JSON con decimales se parsea
 como float y puede perder precisión, así que se rechaza".
 Ojo: en las clases Pydantic se comenta con # porque su docstring se publica en

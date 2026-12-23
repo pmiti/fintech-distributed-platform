@@ -5,7 +5,7 @@ Marca src/ como paquete para importar "src.domain...", igual que en ledger-servi
 
 POO / SOLID: no aplica.
 
-EN LA ENTREVISTA
+NOTAS
 "Mismo layout en todos los servicios: domain, application, infrastructure (y api en
 la etapa siguiente)".
 """

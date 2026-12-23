@@ -7,7 +7,7 @@ PostgreSQL real.
 POO / SOLID
 No define clases. Los tests usan los mismos contratos que el código de producción.
 
-EN LA ENTREVISTA
+NOTAS
 "Muchos tests rápidos de reglas de negocio y, aparte, tests de integración para
 lo que solo una base real demuestra".
 """

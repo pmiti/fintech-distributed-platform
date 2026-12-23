@@ -8,7 +8,7 @@ POO / SOLID
 - D: las funciones reciben Settings y el engine como parámetros (sin globales), y el
   composition root decide cuándo crearlos.
 
-EN LA ENTREVISTA
+NOTAS
 "Hay un engine por proceso, que administra el pool, y una AsyncSession por unidad de
 trabajo. La sesión no se comparte entre tareas asyncio concurrentes".
 Health check: SELECT 1 con timeout, para que un /health no quede colgado si la base no

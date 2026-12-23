@@ -5,6 +5,6 @@ Permite que pytest resuelva los módulos de test como paquete.
 
 POO / SOLID: no aplica.
 
-EN LA ENTREVISTA
+NOTAS
 "Los tests viven fuera de src para que no se empaqueten con el servicio".
 """

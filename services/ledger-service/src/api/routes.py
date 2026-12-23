@@ -9,7 +9,7 @@ POO / SOLID
 - I: el health check recibe solo una función que devuelve bool, no el engine.
 - S: no hay reglas de negocio ni manejo de errores (eso está en errors.py).
 
-EN LA ENTREVISTA
+NOTAS
 "Los endpoints son delgados: traducen HTTP a dominio (Money) y dominio a HTTP
 (AccountResponse)".
 Ojo: aquí se comenta con # porque el docstring de un endpoint se publica en

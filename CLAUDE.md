@@ -24,7 +24,7 @@ Study notes live inside each file, not in separate notes files. Every new file M
 1. **Header** (module docstring, or leading comment) in Spanish covering:
    - Its responsibility in the architecture, naming the layer: `domain`, `application`, `infrastructure`, `api`, tests or environment.
    - The OOP/SOLID principles it applies, with concrete examples from that same file. If none apply, say so; never force one.
-   - How to defend the decision in a technical interview.
+   - How to defend the decision and justify why the code is written this way. This block is titled `NOTAS` (never "interview" wording) in the header, or in the leading comment of formats like `.gitignore`, YAML or SQL as `Notas:`.
 2. **Brief Spanish comments** on key blocks explaining *why* (e.g., `Decimal` vs `float`, frozen dataclasses, structural `Protocol`, `SELECT ... FOR UPDATE`, `X-Correlation-ID` propagation).
 
 Rules:
