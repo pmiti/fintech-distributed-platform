@@ -1,11 +1,11 @@
 """Endpoints REST de pagos. El composition root inyecta las dependencias.
 
 RESPONSABILIDAD (capa: api)
-Recibir requests ya validados, ejecutar el caso de uso dentro de una transacción y
-armar la respuesta (código HTTP incluido).
+Recibir requests ya validados, ejecutar el caso de uso (sin manejar transacciones: las
+abre el repositorio) y armar la respuesta (código HTTP incluido).
 
 POO / SOLID
-- D: create_router() recibe `transaction` y `check_database` como callables; este
+- D: create_router() recibe los casos de uso ya armados y `check_database` como callable; este
   módulo no importa SQLAlchemy ni httpx.
 - I: el health check recibe solo una función que devuelve bool, no el engine.
 - S: no hay reglas de negocio ni mapeo de errores de dominio (eso está en errors.py).
@@ -22,7 +22,7 @@ CÓDIGOS DE POST /api/v1/payments
 CONCURRENCIA CON LA MISMA CLAVE
 Dos requests simultáneos insertan el PENDING; el segundo INSERT espera hasta que el
 primero confirma y la base lo rechaza (UNIQUE). El repositorio lo traduce a
-DuplicateIdempotencyKeyError y aquí se reintenta UNA vez en una transacción nueva:
+DuplicateIdempotencyKeyError y aquí se reintenta UNA vez:
 ahora la clave existe, así que el caso de uso devuelve el pago ganador (200) o lanza
 IdempotencyConflictError (409). Nunca llega a 500 por esta carrera, y el perdedor no
 llega a llamar al ledger (falla en el primer save, antes del débito).
@@ -30,18 +30,16 @@ llega a llamar al ledger (falla en el primer save, antes del débito).
 EN LA ENTREVISTA
 "Los endpoints son delgados: traducen HTTP a dominio (Money) y dominio a HTTP
 (PaymentResponse)".
-Límites: toda la saga corre en UNA transacción, así que se mantiene una conexión de
-la base abierta durante las llamadas HTTP al ledger (hasta ledger_timeout_seconds por
-llamada). Es simple y atómico para el estado local, pero limita la concurrencia con
-un ledger lento, y si el proceso cae a mitad de la saga el rollback borra el PENDING.
-Alternativa para producción: confirmar el PENDING antes de llamar al ledger y un job
-de recuperación.
+Límites: el PENDING se confirma en su propia transacción antes de llamar al ledger y el
+estado final en otra, así que no se retiene una conexión durante el HTTP y una caída
+a mitad de la saga deja el PENDING visible. Pero nadie lo recupera todavía (pendiente:
+job de recuperación) y, entre el débito y el estado final, el pago figura PENDING
+aunque el dinero ya se movió.
 Ojo: aquí se comenta con # porque el docstring de un endpoint se publica en OpenAPI
 (/docs).
 """
 
 from collections.abc import Awaitable, Callable
-from contextlib import AbstractAsyncContextManager
 from typing import Annotated
 from uuid import UUID
 
@@ -52,13 +50,9 @@ from src.application.use_cases import CreatePaymentResult, PaymentUseCases
 from src.domain.exceptions import DuplicateIdempotencyKeyError
 from src.domain.value_objects import Money
 
-# Una unidad de trabajo: abre la transacción, entrega los casos de uso y hace COMMIT
-# al salir (o ROLLBACK si hubo una excepción).
-Transaction = Callable[[], AbstractAsyncContextManager[PaymentUseCases]]
-
 
 def create_router(
-    transaction: Transaction,
+    use_cases: PaymentUseCases,
     check_database: Callable[[], Awaitable[bool]],
 ) -> APIRouter:
     router = APIRouter()
@@ -83,21 +77,20 @@ def create_router(
         # Construir Money aquí activa las validaciones del dominio.
         amount = Money(body.amount, body.currency)
 
+        # Cada save() del repositorio ya hace su COMMIT: no hay transacción aquí.
         async def attempt() -> CreatePaymentResult:
-            # El COMMIT ocurre al salir del bloque, antes de devolver la respuesta.
-            async with transaction() as use_cases:
-                return await use_cases.create.execute(
-                    idempotency_key,
-                    body.source_account_id,
-                    body.destination_account_id,
-                    amount,
-                )
+            return await use_cases.create.execute(
+                idempotency_key,
+                body.source_account_id,
+                body.destination_account_id,
+                amount,
+            )
 
         try:
             result = await attempt()
         except DuplicateIdempotencyKeyError:
-            # Otro request ganó la carrera por la misma clave. Su transacción ya está
-            # confirmada: en una transacción nueva se recupera su pago.
+            # Otro request ganó la carrera por la misma clave. Su PENDING ya está
+            # confirmado: al repetir, la clave existe y se recupera su pago.
             result = await attempt()
         if not result.created:
             response.status_code = status.HTTP_200_OK
@@ -109,8 +102,7 @@ def create_router(
         responses={404: {"description": "Payment not found"}},
     )
     async def get_payment(payment_id: UUID) -> PaymentResponse:
-        async with transaction() as use_cases:
-            return PaymentResponse.from_entity(await use_cases.get.execute(payment_id))
+        return PaymentResponse.from_entity(await use_cases.get.execute(payment_id))
 
     # Health check: 200 si la base responde, 503 si no. No depende del ledger: un
     # health que falla por otro servicio provoca reinicios en cascada.

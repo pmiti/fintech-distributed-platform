@@ -9,13 +9,12 @@ Borran y insertan filas: apuntar SIEMPRE a una base descartable (payments_test).
 POO / SOLID
 - L: la fixture anota el repositorio con el Protocol PaymentRepository; si
   PostgresPaymentRepository dejara de cumplirlo, make typecheck falla.
-- D: cada test abre sus propias sesiones desde una fábrica; el repositorio no crea
-  su conexión.
+- D: el repositorio recibe la fábrica de sesiones; no crea su conexión.
 
 EN LA ENTREVISTA
 "Un fake en memoria no prueba el SQL, los tipos NUMERIC/timestamptz ni el UNIQUE;
-por eso hay tests contra Postgres real. Cada operación usa una sesión y transacción
-nuevas, para leer lo que realmente quedó en la base y no la copia del identity map".
+por eso hay tests contra Postgres real. Cada operación del repositorio abre su propia
+transacción: tras save() el dato ya es durable, que es lo que necesita la saga".
 
 CÓMO CORRERLOS (desde services/payments-service, con docker compose up -d payments-db)
     make test-integration
@@ -64,24 +63,21 @@ def new_payment(idempotency_key: str | None = None) -> Payment:
     )
 
 
-# Una sesión y una transacción por operación: el commit hace durable el cambio y la
-# lectura siguiente va a la base, no a la memoria de la sesión.
+# El repositorio abre una transacción por operación: el commit hace durable el cambio
+# y la lectura siguiente va a la base, no a la memoria de una sesión.
 async def save(factory: async_sessionmaker[AsyncSession], payment: Payment) -> None:
-    async with factory() as session, session.begin():
-        repository: PaymentRepository = PostgresPaymentRepository(session)
-        await repository.save(payment)
+    repository: PaymentRepository = PostgresPaymentRepository(factory)
+    await repository.save(payment)
 
 
 async def load_by_id(factory: async_sessionmaker[AsyncSession], payment_id: UUID) -> Payment | None:
-    async with factory() as session:
-        repository: PaymentRepository = PostgresPaymentRepository(session)
-        return await repository.get_by_id(payment_id)
+    repository: PaymentRepository = PostgresPaymentRepository(factory)
+    return await repository.get_by_id(payment_id)
 
 
 async def load_by_key(factory: async_sessionmaker[AsyncSession], key: str) -> Payment | None:
-    async with factory() as session:
-        repository: PaymentRepository = PostgresPaymentRepository(session)
-        return await repository.get_by_idempotency_key(key)
+    repository: PaymentRepository = PostgresPaymentRepository(factory)
+    return await repository.get_by_idempotency_key(key)
 
 
 async def test_saves_and_loads_new_payment_by_id(

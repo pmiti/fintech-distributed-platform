@@ -19,9 +19,10 @@ POO / SOLID (mapa del servicio, con ejemplos)
   transport HTTP falso para el ledger.
 
 FLUJO DE UN REQUEST
-middleware (Correlation-ID) -> router (valida con Pydantic) -> transaction() abre la
-transacción -> CreatePaymentUseCase -> PostgresPaymentRepository + HttpLedgerGateway
-(que reenvía X-Correlation-ID al ledger) -> COMMIT -> respuesta.
+middleware (Correlation-ID) -> router (valida con Pydantic) -> CreatePaymentUseCase ->
+PostgresPaymentRepository (una transacción corta por save/lectura: el PENDING se
+confirma antes del ledger) + HttpLedgerGateway (que reenvía X-Correlation-ID al
+ledger) -> estado final confirmado en otra transacción -> respuesta.
 
 CICLO DE VIDA
 El engine y el httpx.AsyncClient se crean aquí (no abren conexiones hasta usarse) y
@@ -76,15 +77,13 @@ def create_app(
     )
     ledger = HttpLedgerGateway(ledger_client)
 
-    @asynccontextmanager
-    async def transaction() -> AsyncIterator[PaymentUseCases]:
-        """Una transacción por unidad de trabajo: COMMIT si va bien, ROLLBACK si falla."""
-        async with session_factory.begin() as session:
-            repository = PostgresPaymentRepository(session)
-            yield PaymentUseCases(
-                create=CreatePaymentUseCase(repository, ledger),
-                get=GetPaymentUseCase(repository),
-            )
+    # El repositorio recibe la fábrica y abre una transacción corta por operación: los
+    # casos de uso son stateless y se comparten entre requests.
+    repository = PostgresPaymentRepository(session_factory)
+    use_cases = PaymentUseCases(
+        create=CreatePaymentUseCase(repository, ledger),
+        get=GetPaymentUseCase(repository),
+    )
 
     async def check_database() -> bool:
         return await is_database_available(engine, settings.health_check_timeout_seconds)
@@ -102,5 +101,5 @@ def create_app(
     # Se ensamblan middleware, manejadores de error y rutas.
     app.add_middleware(CorrelationIdMiddleware)
     register_exception_handlers(app)
-    app.include_router(create_router(transaction, check_database))
+    app.include_router(create_router(use_cases, check_database))
     return app

@@ -14,9 +14,13 @@ POO / SOLID
 - Patrón Repository + Data Mapper (_to_entity / _to_model).
 
 EN LA ENTREVISTA
-- Nunca hace commit: la transacción es de quien lo invoca (unidad de trabajo). save()
-  hace flush() para que un error de la base, como la violación del UNIQUE de
-  idempotency_key, salte ahí y no en un commit lejano.
+- Una transacción corta por operación: recibe la fábrica de sesiones y cada método
+  abre su sesión, hace COMMIT al salir y la libera. Así save(PENDING) queda durable
+  ANTES de llamar al ledger y no se retiene una conexión durante el HTTP. Costo:
+  ya no hay atomicidad entre varias operaciones del repositorio (cada save es
+  independiente); la saga lo asume y se apoya en reference_id idempotentes.
+- save() hace flush() antes del commit para que un error de la base, como la
+  violación del UNIQUE de idempotency_key, salte dentro de su propio método.
 - save() usa merge(): INSERT si el id no existe y UPDATE si existe. Devuelve una
   entidad nueva en cada lectura: mutar un Payment sin llamar a save() no se persiste.
 - Idempotencia: get_by_idempotency_key() es el chequeo previo (camino feliz); el
@@ -24,8 +28,8 @@ EN LA ENTREVISTA
 - Traducción de errores: la violación UNIQUE (SQLSTATE 23505) se convierte en
   DuplicateIdempotencyKeyError, para que la capa api no dependa de SQLAlchemy. Quien
   orquesta decide qué hacer (la api reintenta en una transacción nueva y devuelve el
-  pago ganador). Tras ese error la transacción de PostgreSQL queda abortada: hay que
-  hacer rollback, no seguir usando la sesión.
+  pago ganador). Tras ese error la transacción de PostgreSQL queda abortada: el
+  bloque begin() hace ROLLBACK solo y la sesión se descarta.
 Límites: no hay bloqueo optimista, así que si dos escrituras concurrentes tocan el
 mismo pago gana la última.
 """
@@ -34,7 +38,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.domain.entities import Payment, PaymentStatus
 from src.domain.exceptions import DuplicateIdempotencyKeyError
@@ -48,25 +52,30 @@ _UNIQUE_VIOLATION = "23505"
 class PostgresPaymentRepository:
     """Cumple PaymentRepository sin heredar de él."""
 
-    def __init__(self, session: AsyncSession) -> None:
-        self._session = session
+    def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
+        self._session_factory = session_factory
 
     async def get_by_id(self, payment_id: UUID) -> Payment | None:
-        # session.get() consulta por clave primaria (y usa el identity map si ya la
-        # cargó); el id viaja como parámetro vinculado, sin riesgo de inyección SQL.
-        model = await self._session.get(PaymentModel, payment_id)
-        return None if model is None else self._to_entity(model)
+        # session.get() consulta por clave primaria; el id viaja como parámetro
+        # vinculado, sin riesgo de inyección SQL. begin() cierra la transacción de
+        # lectura al salir, así la conexión vuelve al pool enseguida.
+        async with self._session_factory() as session, session.begin():
+            model = await session.get(PaymentModel, payment_id)
+            return None if model is None else self._to_entity(model)
 
     async def get_by_idempotency_key(self, idempotency_key: str) -> Payment | None:
         statement = select(PaymentModel).where(PaymentModel.idempotency_key == idempotency_key)
-        model = (await self._session.execute(statement)).scalar_one_or_none()
-        return None if model is None else self._to_entity(model)
+        async with self._session_factory() as session, session.begin():
+            model = (await session.execute(statement)).scalar_one_or_none()
+            return None if model is None else self._to_entity(model)
 
     async def save(self, payment: Payment) -> None:
-        # merge() decide entre INSERT y UPDATE según la clave primaria.
-        await self._session.merge(self._to_model(payment))
+        # COMMIT al salir del bloque: tras volver de save() el cambio es durable.
         try:
-            await self._session.flush()  # envía el SQL ya, sin commit: los errores saltan aquí
+            async with self._session_factory() as session, session.begin():
+                # merge() decide entre INSERT y UPDATE según la clave primaria.
+                await session.merge(self._to_model(payment))
+                await session.flush()  # envía el SQL ya: los errores saltan aquí
         except IntegrityError as error:
             # 23505 = unique_violation. Otras violaciones (p. ej. NOT NULL) son bugs y
             # se propagan sin traducir.

@@ -36,6 +36,7 @@ import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from src.api.main import create_app
 from src.infrastructure.config import Settings
@@ -46,6 +47,10 @@ pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="TEST_DATABASE_URL not 
 _LEDGER_PATH = re.compile(r"^/accounts/(?P<account>[^/]+)/(?P<operation>debit|credit)$")
 
 
+class ProcessCrash(Exception):
+    """Simula la caída del proceso: no es un LedgerOperationError, así que la saga no la captura."""
+
+
 class FakeLedgerService:
     """Ledger simulado: registra cada request y responde 200 salvo que se configure."""
 
@@ -53,12 +58,17 @@ class FakeLedgerService:
         self.requests: list[httpx.Request] = []
         # (operación, cuenta) -> código HTTP a devolver en vez de 200.
         self.failures: dict[tuple[str, UUID], int] = {}
+        # (operación, cuenta) en las que el proceso "cae": lanza una excepción que no es
+        # de ledger, como un OOM o un kill a mitad de la saga.
+        self.crashes: set[tuple[str, UUID]] = set()
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         match = _LEDGER_PATH.match(request.url.path)
         assert match, f"unexpected ledger path {request.url.path}"
         key = (match["operation"], UUID(match["account"]))
+        if key in self.crashes:
+            raise ProcessCrash("simulated crash")
         return httpx.Response(self.failures.get(key, 200), json={"detail": "ledger"})
 
     @property
@@ -254,6 +264,35 @@ async def test_credit_failure_is_compensated(
     payment_id = UUID(data["id"])
     last = httpx_request_json(ledger.requests[-1])
     assert last["reference_id"] == str(uuid5(payment_id, "compensate"))
+
+
+# --- Durabilidad del PENDING -----------------------------------------------------
+# Antes de la Etapa 4 todo corría en UNA transacción: una caída tras el débito hacía
+# rollback del PENDING y el débito quedaba sin rastro. Ahora el PENDING ya está
+# confirmado cuando se llama al ledger.
+async def test_pending_payment_survives_a_crash_after_the_debit(
+    client: AsyncClient, ledger: FakeLedgerService
+) -> None:
+    source, destination = uuid4(), uuid4()
+    ledger.crashes.add(("credit", destination))
+
+    # Una excepción inesperada llega al handler genérico: 500, sin tocar el estado.
+    response = await post_payment(client, body(source, destination), key="key-crash")
+
+    assert response.status_code == 500
+    # El débito se hizo y el proceso cayó al intentar el crédito.
+    assert ledger.operations == [("debit", source), ("credit", destination)]
+    # La excepción no es de ledger: nadie actualizó el estado, pero el PENDING quedó.
+    assert DATABASE_URL
+    engine = create_async_engine(DATABASE_URL)
+    try:
+        async with engine.connect() as connection:
+            result = await connection.execute(
+                text("SELECT status FROM payments WHERE idempotency_key = 'key-crash'")
+            )
+            assert result.scalar_one() == "PENDING"
+    finally:
+        await engine.dispose()
 
 
 # --- Consulta ------------------------------------------------------------------

@@ -47,10 +47,11 @@ Límites actuales:
 - La carrera de dos requests con la misma clave la resuelve el UNIQUE de la base: el
   repositorio lanza DuplicateIdempotencyKeyError y la capa api reintenta (el caso de
   uso no maneja la transacción, así que no puede reintentar él).
-- El caso de uso no sabe de transacciones. La capa api ejecuta todo el caso de uso en
-  UNA transacción: si el proceso cae a mitad de la saga, el rollback borra también el
-  PENDING y un débito ya hecho en el ledger queda sin rastro local (no hay job de
-  recuperación ni outbox).
+- El caso de uso no sabe de transacciones: cada save() del repositorio confirma por su
+  cuenta. El PENDING queda durable ANTES del débito, así que si el proceso cae a mitad
+  de la saga el rastro sobrevive. Pero nadie lo reanuda todavía (falta el caso de uso
+  de recuperación) y, entre el débito y el save final, el pago figura PENDING aunque el
+  dinero ya se movió. No hay outbox.
 - Solo se captura LedgerOperationError; cualquier otra excepción (p. ej. un fallo de
   save() tras el débito) se propaga.
 """
