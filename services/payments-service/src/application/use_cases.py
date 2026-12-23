@@ -1,14 +1,20 @@
-"""Casos de uso de pagos (CreatePaymentUseCase y GetPaymentUseCase) y su agrupación.
+"""Casos de uso de pagos (crear, consultar, recuperar PENDING) y la saga que comparten.
 
 RESPONSABILIDAD (capa: application)
 Crear un pago de forma idempotente y orquestar la saga contra el ledger (débito,
-crédito y compensación); consultar un pago. No conoce HTTP ni SQL.
+crédito y compensación); consultar un pago; reanudar los pagos PENDING huérfanos.
+No conoce HTTP ni SQL.
 
 POO / SOLID
 - D (inyección de dependencias): reciben PaymentRepository y LedgerGateway por el
   constructor y no importan nada de infrastructure.
 - S: un caso de uso por clase y por operación; las reglas de transición viven en
-  Payment y las de monto en Money, aquí solo se decide el orden de los pasos.
+  Payment y las de monto en Money, aquí solo se decide el orden de los pasos. La
+  saga vive en PaymentSaga (una sola razón de cambio) y la usan CreatePaymentUseCase
+  y RecoverPendingPaymentsUseCase: la lógica de los pasos no se duplica.
+- I: la recuperación depende de PendingPaymentFinder (un método) y no de todo
+  PaymentRepository; así el repositorio Postgres puede seguir cumpliendo
+  PaymentRepository hasta que implemente la consulta.
 - Composición: el caso de uso "tiene" un repositorio y un gateway, no hereda.
 - Value Object de salida: CreatePaymentResult (frozen) dice si el pago se creó o es
   una repetición idempotente, para que la capa api elija 201 o 200 sin adivinar.
@@ -32,6 +38,13 @@ cuenta, tipo o monto. Por eso cada paso usa uuid5(payment.id, "debit" | "credit"
 la cuenta de origen, nunca colisionan) pero determinísticos (reintentar el mismo paso
 envía el mismo id y el ledger no repite el movimiento).
 
+RECUPERACIÓN
+Si el proceso cae a mitad de la saga queda un PENDING. RecoverPendingPaymentsUseCase
+toma los PENDING creados hace más que un umbral y vuelve a correr la saga completa:
+como los reference_id son determinísticos, el ledger reconoce los pasos ya hechos y
+no repite el movimiento. El umbral evita tocar pagos que otro request todavía está
+procesando.
+
 IDEMPOTENCIA
 Si la clave ya existe con los mismos origen, destino y monto, se devuelve el pago
 existente sin volver a llamar al ledger, sea cual sea su estado (incluido FAILED: no
@@ -49,14 +62,20 @@ Límites actuales:
   uso no maneja la transacción, así que no puede reintentar él).
 - El caso de uso no sabe de transacciones: cada save() del repositorio confirma por su
   cuenta. El PENDING queda durable ANTES del débito, así que si el proceso cae a mitad
-  de la saga el rastro sobrevive. Pero nadie lo reanuda todavía (falta el caso de uso
-  de recuperación) y, entre el débito y el save final, el pago figura PENDING aunque el
-  dinero ya se movió. No hay outbox.
+  de la saga el rastro sobrevive y RecoverPendingPaymentsUseCase puede reanudarlo, pero
+  nada lo dispara todavía (Etapas 6 y 9) y, entre el débito y el save final, el pago
+  figura PENDING aunque el dinero ya se movió. No hay outbox.
+- La recuperación asume que el ledger deduplica por reference_id (reintentar un paso ya
+  hecho no falla). No hay bloqueo entre dos recuperaciones simultáneas: el dinero no se
+  duplica (idempotencia del ledger) pero ambas podrían intentar guardar el estado final.
 - Solo se captura LedgerOperationError; cualquier otra excepción (p. ej. un fallo de
   save() tras el débito) se propaga.
 """
 
+import logging
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Protocol
 from uuid import UUID, uuid4, uuid5
 
 from src.domain.entities import Payment
@@ -67,6 +86,8 @@ from src.domain.exceptions import (
 )
 from src.domain.repositories import LedgerGateway, PaymentRepository
 from src.domain.value_objects import Money
+
+logger = logging.getLogger(__name__)
 
 
 # frozen=True: es un resultado, no cambia después de construirse.
@@ -81,12 +102,62 @@ def _step_reference(payment_id: UUID, step: str) -> UUID:
     return uuid5(payment_id, step)
 
 
+class PaymentSaga:
+    """Corre los pasos de la saga sobre un pago PENDING y guarda su estado final."""
+
+    def __init__(self, payments: PaymentRepository, ledger: LedgerGateway) -> None:
+        self._payments = payments
+        self._ledger = ledger
+
+    # Sirve para un pago recién creado y para reanudar uno huérfano: los reference_id
+    # son los mismos, así que repetir un paso ya hecho no mueve el dinero otra vez.
+    async def run(self, payment: Payment) -> Payment:
+        try:
+            await self._ledger.debit(
+                payment.source_account_id, payment.amount, _step_reference(payment.id, "debit")
+            )
+        except LedgerOperationError as error:
+            payment.mark_failed(str(error))
+            await self._payments.save(payment)
+            return payment
+
+        try:
+            await self._ledger.credit(
+                payment.destination_account_id,
+                payment.amount,
+                _step_reference(payment.id, "credit"),
+            )
+        except LedgerOperationError as credit_error:
+            return await self._compensate(payment, credit_error)
+
+        payment.mark_completed()
+        await self._payments.save(payment)
+        return payment
+
+    # Devuelve el dinero a la cuenta de origen. El motivo guardado siempre incluye
+    # el error del crédito; si la compensación también falla, se agregan ambos.
+    async def _compensate(self, payment: Payment, credit_error: LedgerOperationError) -> Payment:
+        reason = f"Credit failed: {credit_error}"
+        try:
+            await self._ledger.credit(
+                payment.source_account_id,
+                payment.amount,
+                _step_reference(payment.id, "compensate"),
+            )
+        except LedgerOperationError as compensation_error:
+            payment.mark_compensation_failed(f"{reason}; compensation failed: {compensation_error}")
+        else:
+            payment.mark_compensated(reason)
+        await self._payments.save(payment)
+        return payment
+
+
 class CreatePaymentUseCase:
     """Crea un pago idempotente y ejecuta la saga; devuelve el pago ya en estado final."""
 
     def __init__(self, payments: PaymentRepository, ledger: LedgerGateway) -> None:
         self._payments = payments
-        self._ledger = ledger
+        self._saga = PaymentSaga(payments, ledger)
 
     async def execute(
         self,
@@ -109,26 +180,7 @@ class CreatePaymentUseCase:
             return CreatePaymentResult(self._replay(existing, payment), created=False)
 
         await self._payments.save(payment)
-
-        try:
-            await self._ledger.debit(
-                source_account_id, amount, _step_reference(payment.id, "debit")
-            )
-        except LedgerOperationError as error:
-            payment.mark_failed(str(error))
-            await self._payments.save(payment)
-            return CreatePaymentResult(payment, created=True)
-
-        try:
-            await self._ledger.credit(
-                destination_account_id, amount, _step_reference(payment.id, "credit")
-            )
-        except LedgerOperationError as credit_error:
-            return CreatePaymentResult(await self._compensate(payment, credit_error), created=True)
-
-        payment.mark_completed()
-        await self._payments.save(payment)
-        return CreatePaymentResult(payment, created=True)
+        return CreatePaymentResult(await self._saga.run(payment), created=True)
 
     # Compara los datos de negocio, no el id ni las fechas: el reintento trae un id
     # nuevo (descartado) y debe considerarse "el mismo pedido".
@@ -145,23 +197,6 @@ class CreatePaymentUseCase:
             )
         return existing
 
-    # Devuelve el dinero a la cuenta de origen. El motivo guardado siempre incluye
-    # el error del crédito; si la compensación también falla, se agregan ambos.
-    async def _compensate(self, payment: Payment, credit_error: LedgerOperationError) -> Payment:
-        reason = f"Credit failed: {credit_error}"
-        try:
-            await self._ledger.credit(
-                payment.source_account_id,
-                payment.amount,
-                _step_reference(payment.id, "compensate"),
-            )
-        except LedgerOperationError as compensation_error:
-            payment.mark_compensation_failed(f"{reason}; compensation failed: {compensation_error}")
-        else:
-            payment.mark_compensated(reason)
-        await self._payments.save(payment)
-        return payment
-
 
 class GetPaymentUseCase:
     """Consulta un pago por id; nunca devuelve None."""
@@ -176,6 +211,45 @@ class GetPaymentUseCase:
         if payment is None:
             raise PaymentNotFoundError(f"Payment {payment_id} not found")
         return payment
+
+
+# Contrato mínimo de la recuperación (ISP): un solo método, definido junto a quien lo usa.
+class PendingPaymentFinder(Protocol):
+    async def list_pending_older_than(self, cutoff: datetime, limit: int) -> list[Payment]:
+        """Pagos PENDING creados antes de `cutoff`, los más viejos primero, hasta `limit`."""
+        ...
+
+
+# frozen=True: resumen de una corrida, no cambia después de construirse.
+@dataclass(frozen=True)
+class RecoveryResult:
+    found: int  # PENDING huérfanos encontrados
+    resumed: int  # saga reanudada sin errores inesperados (el pago pudo terminar FAILED, etc.)
+    errors: int  # pagos cuya reanudación lanzó una excepción inesperada
+
+
+class RecoverPendingPaymentsUseCase:
+    """Reanuda la saga de los pagos PENDING más viejos que un umbral."""
+
+    def __init__(self, finder: PendingPaymentFinder, saga: PaymentSaga) -> None:
+        self._finder = finder
+        self._saga = saga
+
+    async def execute(self, older_than: timedelta, limit: int = 100) -> RecoveryResult:
+        cutoff = datetime.now(UTC) - older_than
+        pending = await self._finder.list_pending_older_than(cutoff, limit)
+        resumed = errors = 0
+        for payment in pending:
+            # Un pago que falla de forma inesperada no debe frenar al resto del lote:
+            # se cuenta y se sigue; volverá a aparecer en la próxima corrida.
+            try:
+                await self._saga.run(payment)
+            except Exception:
+                logger.exception("Could not recover payment %s", payment.id)
+                errors += 1
+            else:
+                resumed += 1
+        return RecoveryResult(found=len(pending), resumed=resumed, errors=errors)
 
 
 # Los dos casos de uso comparten un repositorio, y por tanto una transacción: se
