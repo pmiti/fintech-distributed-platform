@@ -95,8 +95,10 @@ Resultado esperado: `201` con `"status":"COMPLETED"`. Repetir el mismo `curl` de
 
 ## Limitaciones conocidas
 
-- Toda la saga corre en una sola transacción de PostgreSQL: la conexión queda abierta mientras se llama al ledger, y si el proceso cae a mitad de la saga el rollback borra el pago `PENDING`. Un débito ya aplicado en el ledger quedaría sin rastro local. Pendiente: confirmar el `PENDING` antes de llamar al ledger y un job de recuperación.
-- Sin reintentos ni circuit breaker hacia el ledger: un timeout cuenta como fallo del paso.
+- El `PENDING` se confirma en su propia transacción antes de llamar al ledger y la conexión no se retiene durante el HTTP. Si el proceso cae a mitad de la saga, el pago queda `PENDING` (y, tras el débito, con el dinero ya movido); `make recover` lo reanuda. Nada lo dispara automáticamente todavía: la programación periódica (Celery Beat) está pendiente.
+- Entre el débito y el guardado del estado final, el pago figura `PENDING` aunque el dinero ya se haya movido.
+- La recuperación no toma ningún lock: dos corridas simultáneas no duplican dinero (el ledger deduplica por `reference_id`), pero pueden reanudar el mismo pago a la vez. La consulta de `PENDING` viejos no tiene índice sobre `(status, created_at)`.
+- Sin reintentos ni circuit breaker hacia el ledger (los reintentos están pendientes): un timeout cuenta como fallo del paso, así que un débito que el ledger sí aplicó pero no respondió a tiempo deja el pago `FAILED`.
 - Dos requests simultáneos con la misma `Idempotency-Key` se resuelven con el `UNIQUE` de la base: uno crea el pago y los demás reciben `200` (o `409` si los datos difieren). Nunca `500`.
 - El ledger responde en `/accounts/...` (sin `/api/v1`); payments sí usa `/api/v1/payments`.
 
