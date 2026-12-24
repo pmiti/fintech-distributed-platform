@@ -3,7 +3,8 @@
 RESPONSABILIDAD (tests de integración)
 Verificar que el repositorio persiste y recupera pagos de verdad: ida y vuelta de
 todos los campos, transiciones de estado, aislamiento de mutaciones no guardadas y
-la restricción UNIQUE de idempotency_key (traducida a DuplicateIdempotencyKeyError). Se omiten si falta TEST_DATABASE_URL.
+la restricción UNIQUE de idempotency_key (traducida a DuplicateIdempotencyKeyError)
+y la consulta de PENDING viejos de la recuperación (filtro, orden y límite). Se omiten si falta TEST_DATABASE_URL.
 Borran y insertan filas: apuntar SIEMPRE a una base descartable (payments_test).
 
 POO / SOLID
@@ -23,6 +24,7 @@ conftest.py migra payments_test antes del primer test.
 
 import os
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -30,6 +32,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from src.application.use_cases import PendingPaymentFinder
 from src.domain.entities import Payment, PaymentStatus
 from src.domain.exceptions import DuplicateIdempotencyKeyError
 from src.domain.repositories import PaymentRepository
@@ -200,3 +203,52 @@ async def test_duplicate_idempotency_key_violates_unique_constraint(
     assert kept is not None
     assert kept.id == first.id
     assert await load_by_id(session_factory, second.id) is None
+
+
+# --- Consulta de PENDING viejos (recuperación) ---------------------------------
+def aged_payment(key: str, age: timedelta, status: PaymentStatus) -> Payment:
+    created = datetime.now(UTC) - age
+    return Payment.restore(
+        payment_id=uuid4(),
+        idempotency_key=key,
+        source_account_id=uuid4(),
+        destination_account_id=uuid4(),
+        amount=Money(Decimal("10.00"), "USD"),
+        status=status,
+        failure_reason=None,
+        created_at=created,
+        updated_at=created,
+    )
+
+
+async def test_lists_only_old_pending_payments_oldest_first(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    pending = PaymentStatus.PENDING
+    old = aged_payment("old", timedelta(hours=2), pending)
+    older = aged_payment("older", timedelta(hours=3), pending)
+    for payment in (
+        old,
+        older,
+        aged_payment("recent", timedelta(minutes=1), pending),
+        aged_payment("done", timedelta(hours=5), PaymentStatus.COMPLETED),
+    ):
+        await save(session_factory, payment)
+
+    finder: PendingPaymentFinder = PostgresPaymentRepository(session_factory)
+    found = await finder.list_pending_older_than(datetime.now(UTC) - timedelta(minutes=5), 10)
+
+    assert [payment.id for payment in found] == [older.id, old.id]
+
+
+async def test_list_pending_respects_the_limit(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    oldest = aged_payment("a", timedelta(hours=3), PaymentStatus.PENDING)
+    for payment in (oldest, aged_payment("b", timedelta(hours=2), PaymentStatus.PENDING)):
+        await save(session_factory, payment)
+
+    finder: PendingPaymentFinder = PostgresPaymentRepository(session_factory)
+    found = await finder.list_pending_older_than(datetime.now(UTC), 1)
+
+    assert [payment.id for payment in found] == [oldest.id]

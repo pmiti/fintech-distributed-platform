@@ -26,8 +26,9 @@ aceptación (tests) y un checkpoint de revisión humana antes del commit".
 - Se trabaja **una etapa por vez**, en orden.
 - Cada etapa termina con sus tests en verde y un **Checkpoint**: se frena, se reportan
   los cambios y se espera la revisión humana antes de `git add`, commit o avanzar.
-- El último commit de la rama de cada etapa marca su checkbox `[x]` en este archivo
-  (mismo PR, sin abrir una rama aparte solo para eso).
+- El commit que implementa cada etapa marca su checkbox `[x]` en este archivo (si la etapa
+  tiene varios commits, el que la completa)
+  Sin abrir un PR ni una rama aparte solo para eso.
 - Tests (desde la carpeta del servicio):
   - **Unitarios**: `make test-unit` (o `uv run pytest`). Para `domain/` y `application/`.
   - **Integración**: `make test-all` (unit + integración contra la base descartable
@@ -140,7 +141,7 @@ aceptación (tests) y un checkpoint de revisión humana antes del commit".
 - **Checkpoint**: frenar y esperar revisión.
 
 ### Etapa 5 — payments: caso de uso de recuperación de pagos PENDING huérfanos
-- [ ] Un caso de uso que toma pagos PENDING más viejos que un umbral y reanuda la
+- [x] Un caso de uso que toma pagos PENDING más viejos que un umbral y reanuda la
       saga reutilizando los `reference_id` determinísticos (el ledger no repite
       movimientos).
 - **Alcance**: `application/` (y, si hace falta, un método nuevo en el `Protocol` del
@@ -149,7 +150,7 @@ aceptación (tests) y un checkpoint de revisión humana antes del commit".
 - **Checkpoint**: frenar y esperar revisión.
 
 ### Etapa 6 — payments: disparar la recuperación por comando
-- [ ] Implementar la consulta en PostgreSQL y exponer la recuperación como comando
+- [x] Implementar la consulta en PostgreSQL y exponer la recuperación como comando
       ejecutable (script/CLI). La programación periódica llega en la Etapa 9.
 - **Alcance**: `infrastructure/` (query de PENDING viejos) y punto de entrada.
 - **Tests**: integración (`make test-all` en `payments-service`).
