@@ -7,7 +7,7 @@
 #
 # POO/SOLID: no aplica POO. S: cada target hace una sola cosa (test-unit no toca la
 # base; test-integration la usa; test-all encadena ambos; migrate solo migra; run solo
-# arranca la API; typecheck solo analiza el código, sin ejecutarlo).
+# arranca la API; recover corre la recuperación una vez; typecheck solo analiza el código, sin ejecutarlo).
 #
 # LIMITACIONES
 # - Ningún target levanta Postgres ni crea bases: se asume docker compose up -d
@@ -31,7 +31,7 @@ TEST_DATABASE_URL ?= postgresql+asyncpg://payments:payments_dev_password@127.0.0
 
 # Son nombres de tarea, no archivos: sin esto, un archivo llamado "test-all" haría
 # que make considere el target como ya construido.
-.PHONY: test-unit test-integration test-all migrate migrate-test run typecheck lint format
+.PHONY: test-unit test-integration test-all migrate migrate-test run recover typecheck lint format
 
 # Se limita a tests/unit para que sea unitario aunque tengas TEST_DATABASE_URL
 # exportada en tu shell.
@@ -59,6 +59,12 @@ migrate-test:
 # mismo que publica docker compose, para que no choque con el ledger (8000).
 run:
 	uv run uvicorn --factory src.api.main:create_app --reload --port 8002
+
+# Reanuda una vez los pagos PENDING huérfanos (umbral y lote por defecto en el comando).
+# Usa DATABASE_URL y LEDGER_SERVICE_URL del .env: necesita payments-db y el ledger arriba.
+# Otros valores: uv run python -m src.recover_pending --older-than-minutes 10 --limit 50
+recover:
+	uv run python -m src.recover_pending
 
 # Análisis estático con mypy (config en [tool.mypy] de pyproject.toml). Es lo que
 # verifica que los fakes y repositorios cumplan los Protocol: Python no lo comprueba

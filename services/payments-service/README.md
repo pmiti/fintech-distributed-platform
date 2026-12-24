@@ -108,6 +108,7 @@ Resultado esperado: `201` con `"status":"COMPLETED"`. Repetir el mismo `curl` de
 | `make test-unit` | Solo `tests/unit` | No |
 | `make test-integration` | Solo `tests/integration` (repositorio y API contra `payments_test` real; el cliente del ledger contra un `httpx.MockTransport`), con `TEST_DATABASE_URL` | Sí |
 | `make run` | Arranca la API en `:8002` con recarga | Sí (`payments-db`) |
+| `make recover` | Reanuda una vez los pagos `PENDING` huérfanos (por defecto: más viejos que 5 min, lote de 100). Para otros valores: `uv run python -m src.recover_pending --older-than-minutes 10 --limit 50`. Sale con código 1 si algún pago falló de forma inesperada | Sí (`payments-db` y ledger) |
 | `make test-all` | `test-unit` + `test-integration` | Sí |
 | `make migrate` / `make migrate-test` | Migra `payments` (vía `.env`) / `payments_test` sin correr tests (opcional: los tests ya la migran) | Sí |
 | `make typecheck` | `mypy --strict` sobre `src` y `tests` (config en `pyproject.toml`) | No |

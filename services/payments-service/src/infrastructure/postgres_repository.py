@@ -30,10 +30,16 @@ NOTAS
   orquesta decide qué hacer (la api reintenta en una transacción nueva y devuelve el
   pago ganador). Tras ese error la transacción de PostgreSQL queda abortada: el
   bloque begin() hace ROLLBACK solo y la sesión se descarta.
+- list_pending_older_than() cumple PendingPaymentFinder (la recuperación). Filtra por
+  status y created_at en SQL, ordena por antigüedad y aplica LIMIT para acotar el lote.
+  Hoy no hay índice sobre (status, created_at): con muchos pagos terminados la consulta
+  recorre la tabla; si pasa a ser un problema se agrega un índice parcial WHERE
+  status = 'PENDING' con una migración.
 Límites: no hay bloqueo optimista, así que si dos escrituras concurrentes tocan el
 mismo pago gana la última.
 """
 
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -68,6 +74,21 @@ class PostgresPaymentRepository:
         async with self._session_factory() as session, session.begin():
             model = (await session.execute(statement)).scalar_one_or_none()
             return None if model is None else self._to_entity(model)
+
+    async def list_pending_older_than(self, cutoff: datetime, limit: int) -> list[Payment]:
+        # Los valores viajan como parámetros vinculados, igual que en las otras consultas.
+        statement = (
+            select(PaymentModel)
+            .where(
+                PaymentModel.status == PaymentStatus.PENDING.value,
+                PaymentModel.created_at < cutoff,
+            )
+            .order_by(PaymentModel.created_at)
+            .limit(limit)
+        )
+        async with self._session_factory() as session, session.begin():
+            models = (await session.execute(statement)).scalars().all()
+            return [self._to_entity(model) for model in models]
 
     async def save(self, payment: Payment) -> None:
         # COMMIT al salir del bloque: tras volver de save() el cambio es durable.
