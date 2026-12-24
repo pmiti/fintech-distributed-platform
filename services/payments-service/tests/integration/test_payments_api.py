@@ -91,7 +91,12 @@ def ledger() -> FakeLedgerService:
 async def client(ledger: FakeLedgerService) -> AsyncIterator[AsyncClient]:
     assert DATABASE_URL
     app = create_app(
-        Settings(database_url=DATABASE_URL, ledger_service_url="http://ledger.test"),
+        Settings(
+            database_url=DATABASE_URL,
+            ledger_service_url="http://ledger.test",
+            # Estos tests miden la saga, no los reintentos (ver test_http_ledger_gateway).
+            ledger_retry_max_attempts=1,
+        ),
         ledger_transport=httpx.MockTransport(ledger),
     )
     # Base descartable: se vacía la tabla para que cada test parta de cero.

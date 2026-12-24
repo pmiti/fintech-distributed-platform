@@ -55,7 +55,7 @@ from src.infrastructure.database import (
     create_session_factory,
     is_database_available,
 )
-from src.infrastructure.http_ledger_gateway import HttpLedgerGateway
+from src.infrastructure.http_ledger_gateway import HttpLedgerGateway, RetryPolicy
 from src.infrastructure.logging import configure_logging
 from src.infrastructure.postgres_repository import PostgresPaymentRepository
 
@@ -75,7 +75,7 @@ def create_app(
         timeout=settings.ledger_timeout_seconds,
         transport=ledger_transport,
     )
-    ledger = HttpLedgerGateway(ledger_client)
+    ledger = HttpLedgerGateway(ledger_client, RetryPolicy.from_settings(settings))
 
     # El repositorio recibe la fábrica y abre una transacción corta por operación: los
     # casos de uso son stateless y se comparten entre requests.

@@ -49,7 +49,7 @@ cp .env.example .env
 
 - `.env.example` se versiona (sin secretos reales); `.env` está en `.gitignore`.
 - El `.env` apunta a la base `payments` (desarrollo, puerto `5434`). Una variable de entorno real tiene prioridad sobre el `.env`.
-- `LEDGER_SERVICE_URL` (en el `.env.example`: `http://127.0.0.1:8000`, el ledger publicado por compose) es la URL del ledger. `LEDGER_TIMEOUT_SECONDS` (5.0), `LOG_LEVEL` (`INFO`) y `SERVICE_NAME` tienen valor por defecto; se definen solo para cambiarlos.
+- `LEDGER_SERVICE_URL` (en el `.env.example`: `http://127.0.0.1:8000`, el ledger publicado por compose) es la URL del ledger. `LEDGER_TIMEOUT_SECONDS` (5.0), la política de reintentos hacia el ledger (`LEDGER_RETRY_MAX_ATTEMPTS` = 3 intentos en total, `1` los desactiva; `LEDGER_RETRY_BASE_DELAY_SECONDS` = 0.2 y `LEDGER_RETRY_MAX_DELAY_SECONDS` = 2.0 para el backoff), `LOG_LEVEL` (`INFO`) y `SERVICE_NAME` tienen valor por defecto; se definen solo para cambiarlos.
 - En producción/CI no hay `.env`: las variables las inyecta la plataforma.
 
 Migrar la base de desarrollo (`payments`, toma `DATABASE_URL` del `.env`):
@@ -98,7 +98,7 @@ Resultado esperado: `201` con `"status":"COMPLETED"`. Repetir el mismo `curl` de
 - El `PENDING` se confirma en su propia transacción antes de llamar al ledger y la conexión no se retiene durante el HTTP. Si el proceso cae a mitad de la saga, el pago queda `PENDING` (y, tras el débito, con el dinero ya movido); `make recover` lo reanuda. Nada lo dispara automáticamente todavía: la programación periódica (Celery Beat) está pendiente.
 - Entre el débito y el guardado del estado final, el pago figura `PENDING` aunque el dinero ya se haya movido.
 - La recuperación no toma ningún lock: dos corridas simultáneas no duplican dinero (el ledger deduplica por `reference_id`), pero pueden reanudar el mismo pago a la vez. La consulta de `PENDING` viejos no tiene índice sobre `(status, created_at)`.
-- Sin reintentos ni circuit breaker hacia el ledger (los reintentos están pendientes): un timeout cuenta como fallo del paso, así que un débito que el ledger sí aplicó pero no respondió a tiempo deja el pago `FAILED`.
+- Los fallos transitorios del ledger (timeout, error de red, 5xx) se reintentan con backoff exponencial y jitter, con el mismo `reference_id`; los 4xx no. Si se agotan los intentos el paso cuenta como fallo: un débito que el ledger sí aplicó pero no respondió deja el pago `FAILED` (el reintento reduce esa ventana, no la elimina). No hay circuit breaker, y con ledger caído un request puede tardar más de 15 s (3 intentos de hasta 5 s).
 - Dos requests simultáneos con la misma `Idempotency-Key` se resuelven con el `UNIQUE` de la base: uno crea el pago y los demás reciben `200` (o `409` si los datos difieren). Nunca `500`.
 - El ledger responde en `/accounts/...` (sin `/api/v1`); payments sí usa `/api/v1/payments`.
 

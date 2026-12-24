@@ -18,12 +18,14 @@ NOTAS
 en el código. Si falta DATABASE_URL, el proceso falla al arrancar (fail fast) en
 lugar de conectarse a una base equivocada".
 ledger_service_url y ledger_timeout_seconds los consume el composition root
-(src/api/main.py) para construir el httpx.AsyncClient de HttpLedgerGateway.
+(src/api/main.py) para construir el httpx.AsyncClient de HttpLedgerGateway; los
+ledger_retry_* configuran su RetryPolicy (también los usa el comando de recuperación).
 """
 
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -36,6 +38,12 @@ class Settings(BaseSettings):
     service_name: str = "payments-service"
     ledger_service_url: str = "http://localhost:8001"
     ledger_timeout_seconds: float = 5.0
+    # Política de reintentos hacia el ledger (ver RetryPolicy). max_attempts cuenta el
+    # intento inicial: 1 desactiva los reintentos. Field(ge=...) rechaza valores
+    # absurdos al arrancar, no en medio de un pago.
+    ledger_retry_max_attempts: int = Field(default=3, ge=1)
+    ledger_retry_base_delay_seconds: float = Field(default=0.2, ge=0)
+    ledger_retry_max_delay_seconds: float = Field(default=2.0, ge=0)
     health_check_timeout_seconds: float = 2.0
     # Literal: un nivel inválido (p. ej. "VERBOSE") falla al arrancar, no en el log.
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

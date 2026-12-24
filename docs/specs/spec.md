@@ -157,7 +157,7 @@ aceptación (tests) y un checkpoint de revisión humana antes del commit".
 - **Checkpoint**: frenar y esperar revisión.
 
 ### Etapa 7 — payments: reintentos con backoff hacia el ledger
-- [ ] Reintentar los errores transitorios del ledger (timeout, error de conexión, 5xx)
+- [x] Reintentar los errores transitorios del ledger (timeout, error de conexión, 5xx)
       con backoff exponencial y jitter antes de dar el paso por fallido. Es seguro
       porque cada paso viaja con su `reference_id` determinístico: el ledger no repite
       el movimiento.
