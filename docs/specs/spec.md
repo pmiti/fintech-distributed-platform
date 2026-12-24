@@ -140,7 +140,7 @@ aceptación (tests) y un checkpoint de revisión humana antes del commit".
 - **Checkpoint**: frenar y esperar revisión.
 
 ### Etapa 5 — payments: caso de uso de recuperación de pagos PENDING huérfanos
-- [ ] Un caso de uso que toma pagos PENDING más viejos que un umbral y reanuda la
+- [x] Un caso de uso que toma pagos PENDING más viejos que un umbral y reanuda la
       saga reutilizando los `reference_id` determinísticos (el ledger no repite
       movimientos).
 - **Alcance**: `application/` (y, si hace falta, un método nuevo en el `Protocol` del
