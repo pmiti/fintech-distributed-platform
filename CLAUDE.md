@@ -45,5 +45,6 @@ Rules:
   - Stage the changes with `git add` and propose a short commit message in English.
   - If the stage has several logical changes worth separate commits, propose them **one logical block at a time**: `git add` only the first block, suggest its commit message, wait for the user to commit and confirm, and only then move to the next block.
 - **Branch & PR per stage:** work each stage on its own branch (never commit on `main`; it is protected) and deliver it as a single pull request. Create the branch before the first commit.
+- **Minor changes (docs, comments, README) do not get their own branch or PR:** they ride along on the next stage's branch as a separate commit, proposed before the stage's own commits. Never commit them on `main`; while waiting, keep them as uncommitted changes.
 - **Mark the stage as done in the same commit:** the commit that implements the stage also flips its checkboxes (`[x]`) in `docs/specs/spec.md`; if the stage has several commits, the one that completes it. Do not propose a separate trailing `docs(spec)` commit, and do not open a separate PR just for the checkboxes.
 - **Next task:** only when all commits of the current stage are done (checkbox included) and the user gives an explicit OK, ask the user before moving to the next stage, which starts on a new branch from an up-to-date `main`.
