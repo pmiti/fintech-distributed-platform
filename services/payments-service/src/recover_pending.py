@@ -41,7 +41,7 @@ import httpx
 from src.application.use_cases import PaymentSaga, RecoverPendingPaymentsUseCase, RecoveryResult
 from src.infrastructure.config import Settings, get_settings
 from src.infrastructure.database import create_engine, create_session_factory
-from src.infrastructure.http_ledger_gateway import HttpLedgerGateway
+from src.infrastructure.http_ledger_gateway import HttpLedgerGateway, RetryPolicy
 from src.infrastructure.logging import configure_logging
 from src.infrastructure.postgres_repository import PostgresPaymentRepository
 
@@ -62,7 +62,9 @@ async def recover_pending(
     )
     try:
         repository = PostgresPaymentRepository(create_session_factory(engine))
-        saga = PaymentSaga(repository, HttpLedgerGateway(ledger_client))
+        saga = PaymentSaga(
+            repository, HttpLedgerGateway(ledger_client, RetryPolicy.from_settings(settings))
+        )
         return await RecoverPendingPaymentsUseCase(repository, saga).execute(older_than, limit)
     finally:
         # Un proceso de una sola corrida debe cerrar sus recursos aunque falle.
