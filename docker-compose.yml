@@ -4,8 +4,8 @@
 # ARQUITECTURA GENERAL (monorepo)
 # - ledger-service: core contable. PostgreSQL (ACID estricto). [implementado]
 # - payments-service: orquestador de transferencias. PostgreSQL + Redis
-#   (idempotencia y broker). [implementado con PostgreSQL y HTTP hacia el ledger;
-#   Redis pendiente]
+#   (lock de request en curso y broker). [implementado con PostgreSQL, HTTP hacia el
+#   ledger y el lock en Redis; el broker de Celery está pendiente]
 # - audit-worker: consumidor asíncrono Celery + MongoDB (persistencia políglota)
 #   + LocalStack S3. [pendiente]
 # - qa-suite: control de calidad (Pytest, JSON Schema, Playwright). [pendiente]
@@ -16,8 +16,10 @@
 # - Hecho en payments-service: pago idempotente (Idempotency-Key en PostgreSQL con
 #   UNIQUE), saga con compensación y llamadas HTTP al ledger con reference_id
 #   determinístico y X-Correlation-ID propagado.
-# - Pendiente: Redis (idempotencia rápida y broker), recuperación de pagos PENDING
-#   huérfanos y autenticación JWT.
+# - Hecho: recuperación de pagos PENDING huérfanos (comando), reintentos hacia el ledger
+#   y Redis como lock de request en curso (el UNIQUE de PostgreSQL sigue siendo la
+#   garantía; si Redis cae el servicio sigue sin lock).
+# - Pendiente: Celery Beat (broker en Redis), mensajería y autenticación JWT.
 #
 # POO/SOLID: no aplica POO. S: un contenedor por responsabilidad (base y API).
 # Notas: "cada servicio es dueño de su base; el entorno se levanta igual en
@@ -103,12 +105,28 @@ services:
       timeout: 5s
       retries: 5
 
+  # Redis solo guarda locks efímeros (con vencimiento): no necesita persistir nada, así
+  # que se desactivan snapshots y AOF. Si el contenedor se reinicia, se pierden los
+  # locks en curso y no pasa nada: PostgreSQL protege igual. Sin volumen a propósito.
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   payments-service:
     build: ./services/payments-service
     environment:
       DATABASE_URL: postgresql+asyncpg://payments:${PAYMENTS_DB_PASSWORD:-payments_dev_password}@payments-db:5432/payments
       # Dentro de la red de compose se usa el nombre del servicio y su puerto interno.
       LEDGER_SERVICE_URL: http://ledger-service:8000
+      # Base lógica 0 para los locks; la 1 queda reservada al broker de Celery (Etapa 9).
+      REDIS_URL: redis://redis:6379/0
       SERVICE_NAME: payments-service
       LOG_LEVEL: INFO
     # Igual que el ledger: migra y luego exec, para que uvicorn sea PID 1.
@@ -125,6 +143,8 @@ services:
       payments-db:
         condition: service_healthy
       ledger-service:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     healthcheck:
       test:

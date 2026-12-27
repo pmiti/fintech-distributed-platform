@@ -6,7 +6,7 @@ persistencia real en payments_test, códigos HTTP, idempotencia (también ante d
 requests concurrentes), saga con compensación, validación de Idempotency-Key y
 propagación de X-Correlation-ID hacia el ledger. El ledger es un FakeLedgerService
 detrás de httpx.MockTransport: el HttpLedgerGateway real corre, sin red. Se omiten si
-falta TEST_DATABASE_URL. Vacían e insertan filas: apuntar a una base descartable.
+falta TEST_DATABASE_URL (y los del lock, si falta TEST_REDIS_URL). Vacían e insertan filas: apuntar a una base descartable.
 
 POO / SOLID
 - D: cada test arma la app con create_app(Settings(...), ledger_transport=...) y su
@@ -28,19 +28,22 @@ import asyncio
 import json
 import os
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable, Coroutine
+from contextlib import asynccontextmanager
 from typing import Any
 from uuid import UUID, uuid4, uuid5
 
 import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
+from redis.asyncio import Redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from src.api.main import create_app
 from src.infrastructure.config import Settings
 
+REDIS_URL = os.getenv("TEST_REDIS_URL")
 DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="TEST_DATABASE_URL not set")
 
@@ -96,6 +99,8 @@ async def client(ledger: FakeLedgerService) -> AsyncIterator[AsyncClient]:
             ledger_service_url="http://ledger.test",
             # Estos tests miden la saga, no los reintentos (ver test_http_ledger_gateway).
             ledger_retry_max_attempts=1,
+            # Sin Redis casi todo el archivo; los tests del lock usan locked_client.
+            redis_url=None,
         ),
         ledger_transport=httpx.MockTransport(ledger),
     )
@@ -374,3 +379,132 @@ async def test_health_reports_database_up(client: AsyncClient) -> None:
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "database": "up"}
+
+
+# --- Lock de request en curso (Redis real) -----------------------------------------
+# Cliente propio para mirar/forzar claves del lock desde el test.
+@pytest.fixture
+async def redis_probe() -> AsyncIterator[Redis]:
+    if not REDIS_URL:
+        pytest.skip("TEST_REDIS_URL not set")
+    probe = Redis.from_url(REDIS_URL, decode_responses=True)
+    yield probe
+    await probe.aclose()
+
+
+# Arma la app con la URL de Redis que se pida y un ledger simulado; limpia al salir.
+@asynccontextmanager
+async def payments_client(
+    ledger_handler: Callable[[httpx.Request], httpx.Response]
+    | Callable[[httpx.Request], Coroutine[None, None, httpx.Response]],
+    redis_url: str,
+) -> AsyncIterator[AsyncClient]:
+    assert DATABASE_URL
+    app = create_app(
+        Settings(
+            database_url=DATABASE_URL,
+            ledger_service_url="http://ledger.test",
+            ledger_retry_max_attempts=1,
+            redis_url=redis_url,
+            redis_timeout_seconds=0.2,  # un Redis caído demora poco
+        ),
+        ledger_transport=httpx.MockTransport(ledger_handler),
+    )
+    async with app.state.engine.begin() as connection:
+        await connection.execute(text("TRUNCATE TABLE payments"))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+        yield http
+    await app.state.redis_client.aclose()
+    await app.state.ledger_client.aclose()
+    await app.state.engine.dispose()
+
+
+@pytest.fixture
+async def locked_client(ledger: FakeLedgerService) -> AsyncIterator[AsyncClient]:
+    if not REDIS_URL:
+        pytest.skip("TEST_REDIS_URL not set")
+    async with payments_client(ledger, REDIS_URL) as http:
+        yield http
+
+
+class GatedLedger:
+    """Ledger que se queda esperando en la primera llamada hasta que el test lo suelta.
+
+    Mantiene un request "a mitad de la saga" (con el lock tomado) todo el tiempo que haga
+    falta, sin depender de tiempos: `entered` avisa que ya está adentro y `gate` lo suelta.
+    """
+
+    def __init__(self, inner: FakeLedgerService) -> None:
+        self.inner = inner
+        self.entered = asyncio.Event()
+        self.gate = asyncio.Event()
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.entered.set()
+        await self.gate.wait()
+        return self.inner(request)
+
+
+async def test_request_in_progress_gets_409_and_does_not_reach_the_ledger(
+    locked_client: AsyncClient, ledger: FakeLedgerService, redis_probe: Redis
+) -> None:
+    key = f"key-{uuid4()}"
+    await redis_probe.set(f"idempotency-lock:{key}", "other-request", ex=30)
+    try:
+        response = await post_payment(locked_client, body(uuid4(), uuid4()), key=key)
+    finally:
+        await redis_probe.delete(f"idempotency-lock:{key}")
+
+    assert response.status_code == 409
+    assert "in progress" in response.json()["detail"]
+    assert ledger.requests == []
+
+
+async def test_lock_is_released_after_the_request(
+    locked_client: AsyncClient, redis_probe: Redis
+) -> None:
+    key = f"key-{uuid4()}"
+    source, destination = uuid4(), uuid4()
+
+    first = await post_payment(locked_client, body(source, destination), key=key)
+    second = await post_payment(locked_client, body(source, destination), key=key)
+
+    assert first.status_code == 201
+    assert second.status_code == 200  # no chocó con un lock olvidado
+    assert await redis_probe.get(f"idempotency-lock:{key}") is None
+
+
+# Dos requests que se superponen de verdad: A queda a mitad de la saga (esperando al
+# ledger) y B llega con la misma clave. B recibe 409 sin tocar el ledger; cuando A
+# termina, el ledger vio UN solo débito y UN solo crédito.
+async def test_overlapping_requests_one_completes_and_the_other_gets_409(
+    ledger: FakeLedgerService,
+) -> None:
+    if not REDIS_URL:
+        pytest.skip("TEST_REDIS_URL not set")
+    gated = GatedLedger(ledger)
+    source, destination = uuid4(), uuid4()
+    async with payments_client(gated, REDIS_URL) as client:
+        first = asyncio.create_task(post_payment(client, body(source, destination), key="key-race"))
+        await asyncio.wait_for(gated.entered.wait(), timeout=5)  # A ya tiene el lock
+
+        second = await post_payment(client, body(source, destination), key="key-race")
+        gated.gate.set()
+        first_response = await first
+
+    assert second.status_code == 409
+    assert "in progress" in second.json()["detail"]
+    assert first_response.status_code == 201
+    assert first_response.json()["status"] == "COMPLETED"
+    assert ledger.operations == [("debit", source), ("credit", destination)]
+
+
+# Redis caído: el lock es fail-open, el pago se completa igual (PostgreSQL protege).
+async def test_payment_completes_when_redis_is_unreachable(ledger: FakeLedgerService) -> None:
+    source, destination = uuid4(), uuid4()
+    async with payments_client(ledger, "redis://127.0.0.1:1/0") as client:
+        response = await post_payment(client, body(source, destination), key="key-no-redis")
+
+    assert response.status_code == 201
+    assert response.json()["status"] == "COMPLETED"
+    assert ledger.operations == [("debit", source), ("credit", destination)]

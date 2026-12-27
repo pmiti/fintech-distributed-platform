@@ -5,7 +5,8 @@
 # Dominio y aplicación son Python puro (sin dependencias). Las de runtime son de
 # infraestructura y api: SQLAlchemy + asyncpg (persistencia), Alembic (migraciones),
 # pydantic-settings (configuración 12-Factor), FastAPI + uvicorn (capa web) y httpx
-# (cliente HTTP hacia el ledger-service; en los tests también da AsyncClient).
+# (cliente HTTP hacia el ledger-service; en los tests también da AsyncClient) y redis
+# (cliente asyncio del lock de request en curso).
 # uv.lock lo genera uv y no se comenta ni edita a mano.
 
 [project]
@@ -20,6 +21,7 @@ dependencies = [
     "fastapi>=0.168.0",
     "httpx>=0.29.0",
     "pydantic-settings>=2.16.4",
+    "redis>=8.2.1",
     "sqlalchemy[asyncio]>=2.1.10",
     "uvicorn[standard]>=0.56.0",
 ]

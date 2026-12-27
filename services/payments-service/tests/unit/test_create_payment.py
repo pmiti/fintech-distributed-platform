@@ -3,7 +3,8 @@
 RESPONSABILIDAD (tests unitarios de aplicación)
 Cubren: camino feliz, reintento idempotente (sin tocar el ledger), conflicto de
 idempotencia, fallo en débito, fallo en crédito con compensación exitosa, fallo en
-compensación, reference_id determinístico por paso, entradas inválidas (no se guarda ni se llama al ledger), consulta de un
+compensación, lock de request en curso (rechazo con 0 llamadas al ledger y liberación
+siempre), reference_id determinístico por paso, entradas inválidas (no se guarda ni se llama al ledger), consulta de un
 pago y que el repositorio en memoria no comparte referencias.
 
 POO / SOLID
@@ -37,12 +38,14 @@ from src.domain.exceptions import (
     IdempotencyConflictError,
     InvalidIdempotencyKeyError,
     PaymentNotFoundError,
+    RequestInProgressError,
     SameAccountTransferError,
 )
-from src.domain.repositories import LedgerGateway, PaymentRepository
+from src.domain.repositories import IdempotencyLock, LedgerGateway, PaymentRepository
 from src.domain.value_objects import Money
 from src.infrastructure.in_memory_repository import (
     FakeLedgerGateway,
+    InMemoryIdempotencyLock,
     InMemoryPaymentRepository,
     LedgerCall,
 )
@@ -58,8 +61,10 @@ def repo() -> PaymentRepository:
     return InMemoryPaymentRepository()
 
 
-def build(repo: PaymentRepository, ledger: LedgerGateway) -> CreatePaymentUseCase:
-    return CreatePaymentUseCase(repo, ledger)
+def build(
+    repo: PaymentRepository, ledger: LedgerGateway, lock: IdempotencyLock | None = None
+) -> CreatePaymentUseCase:
+    return CreatePaymentUseCase(repo, ledger, lock or InMemoryIdempotencyLock())
 
 
 async def pay_result(
@@ -250,6 +255,60 @@ async def test_compensation_failure_is_recorded_for_manual_review(
     stored = await repo.get_by_id(payment.id)
     assert stored is not None
     assert stored.status is PaymentStatus.COMPENSATION_FAILED
+
+
+# --- Lock de request en curso -----------------------------------------------------
+async def test_request_in_progress_is_rejected_without_touching_repo_or_ledger(
+    repo: PaymentRepository,
+) -> None:
+    lock = InMemoryIdempotencyLock()
+    lock.take("key-1")  # otro request con la misma clave todavía procesa
+    ledger = FakeLedgerGateway()
+
+    with pytest.raises(RequestInProgressError):
+        await pay(build(repo, ledger, lock))
+
+    assert ledger.calls == []
+    assert await repo.get_by_idempotency_key("key-1") is None
+    assert lock.held == {"key-1": "other-request"}  # no pisó ni liberó el lock ajeno
+
+
+async def test_lock_is_released_after_success(repo: PaymentRepository) -> None:
+    lock = InMemoryIdempotencyLock()
+    use_case = build(repo, FakeLedgerGateway(), lock)
+
+    await pay(use_case)
+
+    assert lock.held == {}
+    await pay(use_case)  # el reintento ya no choca con el lock
+
+
+async def test_lock_is_released_after_a_ledger_failure(repo: PaymentRepository) -> None:
+    lock = InMemoryIdempotencyLock()
+    await pay(build(repo, FakeLedgerGateway(fail_debit=True), lock))
+    assert lock.held == {}
+
+
+class CrashingLedger:
+    async def debit(self, account_id: UUID, amount: Money, reference_id: UUID) -> None:
+        raise RuntimeError("boom")
+
+    async def credit(self, account_id: UUID, amount: Money, reference_id: UUID) -> None:
+        raise RuntimeError("boom")
+
+
+async def test_lock_is_released_even_when_the_saga_crashes(repo: PaymentRepository) -> None:
+    lock = InMemoryIdempotencyLock()
+    with pytest.raises(RuntimeError):
+        await pay(build(repo, CrashingLedger(), lock))
+    assert lock.held == {}
+
+
+async def test_invalid_input_does_not_take_the_lock(repo: PaymentRepository) -> None:
+    lock = InMemoryIdempotencyLock()
+    with pytest.raises(SameAccountTransferError):
+        await pay(build(repo, FakeLedgerGateway(), lock), source=SOURCE, destination=SOURCE)
+    assert lock.held == {}
 
 
 # --- Entradas inválidas ------------------------------------------------------

@@ -30,6 +30,7 @@ from src.domain.exceptions import (
     InvalidIdempotencyKeyError,
     LedgerOperationError,
     PaymentNotFoundError,
+    RequestInProgressError,
     SameAccountTransferError,
 )
 
@@ -58,6 +59,7 @@ def _app_raising(error: Exception) -> FastAPI:
     [
         (PaymentNotFoundError("missing"), 404),
         (IdempotencyConflictError("key reused"), 409),
+        (RequestInProgressError("in progress"), 409),
         (InvalidAmountError("bad amount"), 422),
         (SameAccountTransferError("same account"), 422),
         (InvalidIdempotencyKeyError("blank key"), 422),

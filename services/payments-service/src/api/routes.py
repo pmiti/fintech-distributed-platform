@@ -16,11 +16,14 @@ CÓDIGOS DE POST /api/v1/payments
   está en el campo status.
 - 200: reintento idempotente (misma Idempotency-Key y mismos datos); devuelve el pago
   ya existente sin tocar el ledger.
-- 409: la clave ya se usó con datos distintos.
+- 409: la clave ya se usó con datos distintos, o otro request con la misma clave todavía
+  se está procesando (el cliente puede reintentar más tarde: el mensaje lo distingue).
 - 422: entrada inválida, o Idempotency-Key ausente, vacía o de más de 255 caracteres.
 
 CONCURRENCIA CON LA MISMA CLAVE
-Dos requests simultáneos insertan el PENDING; el segundo INSERT espera hasta que el
+Con Redis, el segundo request recibe 409 "in progress" mientras el primero procesa (lock
+en el caso de uso). La garantía real sigue siendo la base: sin Redis, o si el lock
+venció, pasa lo siguiente. Dos requests simultáneos insertan el PENDING; el segundo INSERT espera hasta que el
 primero confirma y la base lo rechaza (UNIQUE). El repositorio lo traduce a
 DuplicateIdempotencyKeyError y aquí se reintenta UNA vez:
 ahora la clave existe, así que el caso de uso devuelve el pago ganador (200) o lanza
@@ -63,7 +66,7 @@ def create_router(
         status_code=status.HTTP_201_CREATED,
         responses={
             200: {"model": PaymentResponse, "description": "Idempotent replay"},
-            409: {"description": "Idempotency-Key reused with different data"},
+            409: {"description": "Idempotency-Key reused with different data, or in progress"},
         },
     )
     async def create_payment(

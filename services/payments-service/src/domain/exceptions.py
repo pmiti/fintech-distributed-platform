@@ -19,6 +19,8 @@ operación; es el único error que la saga captura para decidir (FAILED o compen
 DuplicateIdempotencyKeyError la lanza el repositorio cuando la base rechaza la clave
 repetida (UNIQUE); no tiene código HTTP propio porque la capa api la maneja
 reintentando el request (ver routes.py).
+RequestInProgressError la lanza el caso de uso cuando otro request con la misma clave
+todavía se está procesando (lock de request en curso); la capa api la traduce a 409.
 InvalidIdempotencyKeyError no estaba en la lista original: se agregó porque una
 clave vacía no es ni un monto inválido ni un conflicto de idempotencia.
 """
@@ -50,6 +52,10 @@ class PaymentNotFoundError(DomainError):
 
 class IdempotencyConflictError(DomainError):
     """La clave de idempotencia ya se usó con parámetros distintos."""
+
+
+class RequestInProgressError(DomainError):
+    """Otro request con la misma clave de idempotencia todavía se está procesando."""
 
 
 class DuplicateIdempotencyKeyError(DomainError):
