@@ -1,4 +1,4 @@
-"""Fakes en memoria: repositorio de pagos y gateway del ledger configurable.
+"""Fakes en memoria: repositorio de pagos, gateway del ledger y lock de requests.
 
 RESPONSABILIDAD (capa: infrastructure)
 Implementar los contratos del dominio sin base de datos ni red, para tests
@@ -82,6 +82,31 @@ class InMemoryPaymentRepository:
             created_at=payment.created_at,
             updated_at=payment.updated_at,
         )
+
+
+class InMemoryIdempotencyLock:
+    """Cumple IdempotencyLock en memoria: sin vencimiento ni concurrencia entre procesos.
+
+    `held` permite al test ver qué claves siguen tomadas; take() simula a otro request
+    que ya tiene el lock.
+    """
+
+    def __init__(self) -> None:
+        self.held: dict[str, str] = {}
+
+    def take(self, key: str) -> None:
+        self.held[key] = "other-request"
+
+    async def acquire(self, key: str) -> str | None:
+        if key in self.held:
+            return None
+        token = f"token-{len(self.held)}-{key}"
+        self.held[key] = token
+        return token
+
+    async def release(self, key: str, token: str) -> None:
+        if self.held.get(key) == token:
+            del self.held[key]
 
 
 # frozen=True: un registro de llamada es un hecho histórico, no debe mutar.

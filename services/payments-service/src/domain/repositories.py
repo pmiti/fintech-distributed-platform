@@ -1,8 +1,8 @@
-"""Contratos del dominio: repositorio de pagos y gateway hacia el ledger.
+"""Contratos del dominio: repositorio de pagos, gateway hacia el ledger y lock de requests.
 
 RESPONSABILIDAD (capa: domain)
-Definir QUÉ necesita el negocio de la persistencia y del ledger, sin decir CÓMO se
-implementa (base de datos, HTTP, memoria).
+Definir QUÉ necesita el negocio de la persistencia, del ledger y de un lock de
+requests en curso, sin decir CÓMO se implementa (base de datos, HTTP, Redis, memoria).
 
 POO / SOLID
 - D: el dominio define los contratos y la infraestructura se adapta a ellos
@@ -10,9 +10,9 @@ POO / SOLID
   después).
 - typing.Protocol (polimorfismo sin herencia): una clase cumple el protocolo si
   tiene métodos con firmas compatibles, sin declararlo ni heredar de él.
-- I: son dos protocolos separados porque son dos razones de cambio distintas
-  (persistencia vs. servicio externo). PaymentRepository sigue siendo uno solo
-  (no se parte en Reader/Writer como en ledger-service) porque aún no hay un
+- I: son protocolos separados porque son razones de cambio distintas (persistencia,
+  servicio externo, exclusión mutua). IdempotencyLock tiene solo dos métodos.
+  PaymentRepository sigue siendo uno solo (no se parte en Reader/Writer como en ledger-service) porque aún no hay un
   consumidor que necesite solo una mitad.
 
 NOTAS
@@ -24,6 +24,9 @@ ledger-service deduplica por reference_id (UNIQUE): quien llama debe enviar un
 reference_id determinístico por paso para que un reintento no repita el movimiento
 (ver CreatePaymentUseCase). PaymentRepository.save() lanza
 DuplicateIdempotencyKeyError si otra transacción ya guardó esa clave.
+IdempotencyLock es un lock con vencimiento: acquire() devuelve un token o None si otro
+request ya lo tiene, y release() solo libera si el token es el propio. Es una mejora
+de la respuesta, no la garantía: la unicidad la da PostgreSQL (UNIQUE).
 """
 
 from typing import Protocol
@@ -58,4 +61,16 @@ class LedgerGateway(Protocol):
 
     async def credit(self, account_id: UUID, amount: Money, reference_id: UUID) -> None:
         """Acredita la cuenta. Lanza LedgerOperationError si el ledger no puede."""
+        ...
+
+
+# Lock con vencimiento por clave de idempotencia. Nunca es la fuente de verdad: si el
+# backend falla, la implementación debe dejar pasar (fail-open) y no lanzar.
+class IdempotencyLock(Protocol):
+    async def acquire(self, key: str) -> str | None:
+        """Devuelve un token si tomó el lock, o None si otro request ya lo tiene."""
+        ...
+
+    async def release(self, key: str, token: str) -> None:
+        """Libera el lock solo si sigue siendo de `token` (no pisa el de otro request)."""
         ...

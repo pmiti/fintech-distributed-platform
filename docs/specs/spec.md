@@ -183,20 +183,20 @@ aceptación (tests) y un checkpoint de revisión humana antes del commit".
 >   extiende `.github/workflows/ci.yml` con el service container que sus tests
 >   necesiten.
 
-### Etapa 8 — Redis en el entorno y caché de idempotencia en payments
-- [ ] Agregar `redis` a `docker-compose.yml` y un adaptador que responda rápido las
-      repeticiones de `Idempotency-Key`. PostgreSQL (UNIQUE) sigue siendo la fuente
-      de verdad; Redis es solo caché (si se cae, el servicio sigue funcionando, más
-      lento).
-- **Alcance**: compose, configuración, adaptador en `infrastructure/` detrás de un
-      `Protocol`. Se usa una base lógica de Redis distinta de la del broker (Etapa 9).
+### Etapa 8 — Redis en el entorno y lock de request en curso en payments
+- [x] Agregar `redis` a `docker-compose.yml` y un lock por `Idempotency-Key`: un segundo
+      request con la misma clave recibe 409 ("in progress") mientras el primero procesa.
+      PostgreSQL (UNIQUE) sigue siendo la fuente de verdad; Redis solo mejora la
+      respuesta (si se cae, el servicio sigue funcionando sin lock).
+- **Decisión (2026-12-27)**: se descartó la caché de repeticiones (la búsqueda por clave
+      única en PostgreSQL ya es rápida) y el rate limiting; el rol de Redis en esta etapa
+      es el lock de request en curso.
+- **Alcance**: compose, configuración (`REDIS_URL` opcional, TTL del lock), adaptador en
+      `infrastructure/` detrás del `Protocol` `IdempotencyLock`, caso de uso y mapeo a
+      409. Base lógica 0 para los locks; la 1 queda para el broker (Etapa 9).
       **Fuera**: Celery.
-- **Pendiente de revisión al iniciar la etapa**: decidir si el rol de Redis es esta
-      caché (difícil de justificar: la búsqueda por clave única en PostgreSQL ya es
-      rápida) o un uso más defendible, como un lock de request en curso (un segundo
-      request con la misma `Idempotency-Key` recibe 409 mientras el primero procesa) o
-      rate limiting. Ajustar alcance y tests según lo que se decida.
-- **Tests**: unitarios para la lógica de caché con fake; integración contra Redis real.
+- **Tests**: unitarios con fake (rechazo sin tocar ledger, liberación siempre);
+      integración contra Redis real (`TEST_REDIS_URL`, base 15).
 - **Checkpoint**: frenar y esperar revisión.
 
 ### Etapa 9 — payments: Celery Beat programa la recuperación de PENDING

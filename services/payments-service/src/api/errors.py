@@ -2,7 +2,7 @@
 
 RESPONSABILIDAD (capa: api)
 Es la única tabla "excepción de dominio -> código HTTP":
-404 PaymentNotFound | 409 IdempotencyConflict |
+404 PaymentNotFound | 409 IdempotencyConflict, RequestInProgress |
 422 InvalidAmount, SameAccountTransfer, InvalidIdempotencyKey.
 
 POO / SOLID
@@ -31,12 +31,15 @@ from src.domain.exceptions import (
     InvalidAmountError,
     InvalidIdempotencyKeyError,
     PaymentNotFoundError,
+    RequestInProgressError,
     SameAccountTransferError,
 )
 
 _STATUS_BY_ERROR: dict[type[DomainError], int] = {
     PaymentNotFoundError: status.HTTP_404_NOT_FOUND,
     IdempotencyConflictError: status.HTTP_409_CONFLICT,
+    # Mismo 409, otro mensaje: el cliente puede reintentar la misma request más tarde.
+    RequestInProgressError: status.HTTP_409_CONFLICT,
     InvalidAmountError: status.HTTP_422_UNPROCESSABLE_CONTENT,
     SameAccountTransferError: status.HTTP_422_UNPROCESSABLE_CONTENT,
     InvalidIdempotencyKeyError: status.HTTP_422_UNPROCESSABLE_CONTENT,

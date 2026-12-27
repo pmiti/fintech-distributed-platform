@@ -10,8 +10,8 @@
 # arranca la API; recover corre la recuperación una vez; typecheck solo analiza el código, sin ejecutarlo).
 #
 # LIMITACIONES
-# - Ningún target levanta Postgres ni crea bases: se asume docker compose up -d
-#   payments-db (que crea payments y payments_test al inicializar el volumen).
+# - Ningún target levanta Postgres, Redis ni crea bases: se asume docker compose up -d
+#   payments-db redis (que crea payments y payments_test al inicializar el volumen).
 # - test-integration no necesita migrate-test: tests/integration/conftest.py migra
 #   payments_test antes del primer test. migrate-test sirve para migrarla sin correr
 #   tests. make migrate migra solo la base de desarrollo.
@@ -29,6 +29,10 @@
 # "payments", porque los tests de integración borran e insertan filas.
 TEST_DATABASE_URL ?= postgresql+asyncpg://payments:payments_dev_password@127.0.0.1:5434/payments_test
 
+# Redis descartable de los tests del lock (base lógica 15; compose publica el 6379 y usa
+# la 0 para los locks reales). Los tests usan claves únicas y no vacían la base.
+TEST_REDIS_URL ?= redis://127.0.0.1:6379/15
+
 # Son nombres de tarea, no archivos: sin esto, un archivo llamado "test-all" haría
 # que make considere el target como ya construido.
 .PHONY: test-unit test-integration test-all migrate migrate-test run recover typecheck lint format
@@ -40,7 +44,7 @@ test-unit:
 
 # La variable se pasa solo a este proceso; no queda definida en tu shell.
 test-integration:
-	TEST_DATABASE_URL=$(TEST_DATABASE_URL) uv run pytest tests/integration -v
+	TEST_DATABASE_URL=$(TEST_DATABASE_URL) TEST_REDIS_URL=$(TEST_REDIS_URL) uv run pytest tests/integration -v
 
 test-all: test-unit test-integration
 

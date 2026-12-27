@@ -12,6 +12,8 @@ POO / SOLID
   Payment y las de monto en Money, aquí solo se decide el orden de los pasos. La
   saga vive en PaymentSaga (una sola razón de cambio) y la usan CreatePaymentUseCase
   y RecoverPendingPaymentsUseCase: la lógica de los pasos no se duplica.
+- D: el lock también se inyecta como protocolo (IdempotencyLock): en producción es
+  Redis, en los tests un fake en memoria.
 - I: la recuperación depende de PendingPaymentFinder (un método) y no de todo
   PaymentRepository; así el repositorio Postgres puede seguir cumpliendo
   PaymentRepository hasta que implemente la consulta.
@@ -44,6 +46,13 @@ toma los PENDING creados hace más que un umbral y vuelve a correr la saga compl
 como los reference_id son determinísticos, el ledger reconoce los pasos ya hechos y
 no repite el movimiento. El umbral evita tocar pagos que otro request todavía está
 procesando.
+
+LOCK DE REQUEST EN CURSO
+Antes de buscar la clave, el caso de uso toma un IdempotencyLock por clave. Si otro
+request con la misma clave todavía lo tiene, lanza RequestInProgressError (la api
+responde 409) sin tocar la base ni el ledger; el lock se libera siempre al terminar,
+con éxito o con error. Es una mejora de la respuesta: la garantía de unicidad sigue
+siendo el UNIQUE de PostgreSQL y, si el lock falla o vence, todo funciona como antes.
 
 IDEMPOTENCIA
 Si la clave ya existe con los mismos origen, destino y monto, se devuelve el pago
@@ -83,8 +92,9 @@ from src.domain.exceptions import (
     IdempotencyConflictError,
     LedgerOperationError,
     PaymentNotFoundError,
+    RequestInProgressError,
 )
-from src.domain.repositories import LedgerGateway, PaymentRepository
+from src.domain.repositories import IdempotencyLock, LedgerGateway, PaymentRepository
 from src.domain.value_objects import Money
 
 logger = logging.getLogger(__name__)
@@ -155,9 +165,12 @@ class PaymentSaga:
 class CreatePaymentUseCase:
     """Crea un pago idempotente y ejecuta la saga; devuelve el pago ya en estado final."""
 
-    def __init__(self, payments: PaymentRepository, ledger: LedgerGateway) -> None:
+    def __init__(
+        self, payments: PaymentRepository, ledger: LedgerGateway, lock: IdempotencyLock
+    ) -> None:
         self._payments = payments
         self._saga = PaymentSaga(payments, ledger)
+        self._lock = lock
 
     async def execute(
         self,
@@ -175,12 +188,22 @@ class CreatePaymentUseCase:
             amount=amount,
         )
 
-        existing = await self._payments.get_by_idempotency_key(idempotency_key)
-        if existing is not None:
-            return CreatePaymentResult(self._replay(existing, payment), created=False)
+        # El lock se toma DESPUÉS de validar la entrada (una entrada inválida no lo
+        # ocupa) y se libera siempre: un fallo inesperado no debe dejarlo tomado.
+        token = await self._lock.acquire(idempotency_key)
+        if token is None:
+            raise RequestInProgressError(
+                f"A request with Idempotency-Key {idempotency_key!r} is already in progress"
+            )
+        try:
+            existing = await self._payments.get_by_idempotency_key(idempotency_key)
+            if existing is not None:
+                return CreatePaymentResult(self._replay(existing, payment), created=False)
 
-        await self._payments.save(payment)
-        return CreatePaymentResult(await self._saga.run(payment), created=True)
+            await self._payments.save(payment)
+            return CreatePaymentResult(await self._saga.run(payment), created=True)
+        finally:
+            await self._lock.release(idempotency_key, token)
 
     # Compara los datos de negocio, no el id ni las fechas: el reintento trae un id
     # nuevo (descartado) y debe considerarse "el mismo pedido".

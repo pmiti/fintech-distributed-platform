@@ -44,6 +44,13 @@ class Settings(BaseSettings):
     ledger_retry_max_attempts: int = Field(default=3, ge=1)
     ledger_retry_base_delay_seconds: float = Field(default=0.2, ge=0)
     ledger_retry_max_delay_seconds: float = Field(default=2.0, ge=0)
+    # Redis es opcional: sin URL no hay lock de request en curso y el servicio funciona
+    # igual. El timeout corto evita que un Redis caído demore cada pago.
+    redis_url: str | None = None
+    redis_timeout_seconds: float = Field(default=0.5, gt=0)
+    # Debe superar lo máximo que puede tardar una saga: débito + crédito + compensación,
+    # cada uno hasta 3 intentos de 5 s (~45 s) más las esperas del backoff.
+    idempotency_lock_ttl_seconds: int = Field(default=60, ge=1)
     health_check_timeout_seconds: float = 2.0
     # Literal: un nivel inválido (p. ej. "VERBOSE") falla al arrancar, no en el log.
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
