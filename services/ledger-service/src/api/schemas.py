@@ -82,7 +82,7 @@ class AccountResponse(BaseModel):
     is_active: bool
 
     @classmethod
-    def from_entity(cls, account: Account) -> "AccountResponse":
+    def from_entity(cls, account: Account) -> AccountResponse:
         return cls(
             id=account.id,
             currency=account.currency,

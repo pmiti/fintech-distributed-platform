@@ -86,7 +86,7 @@ class Payment:
         failure_reason: str | None,
         created_at: datetime,
         updated_at: datetime,
-    ) -> "Payment":
+    ) -> Payment:
         """Reconstruye un pago ya persistido. Es solo para repositorios.
 
         Reutiliza el constructor (así se vuelven a validar las invariantes) y luego

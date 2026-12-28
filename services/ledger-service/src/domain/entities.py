@@ -38,7 +38,7 @@ class Account:
         self._active = active
 
     @classmethod
-    def restore(cls, account_id: str, balance: Money, active: bool) -> "Account":
+    def restore(cls, account_id: str, balance: Money, active: bool) -> Account:
         """Reconstruye una cuenta ya persistida. Es solo para repositorios.
 
         Es un classmethod (constructor alternativo): permite cargar un saldo

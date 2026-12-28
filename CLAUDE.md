@@ -1,7 +1,7 @@
 # Project Rules - fintech-distributed-platform
 
 ## Stack & Standards
-- Python 3.12 managed with `uv`.
+- Python 3.14 managed with `uv`.
 - FastAPI with async SQLAlchemy 2.0, Pydantic v2, and Alembic for PostgreSQL migrations.
 - Celery + Redis for async background workers; MongoDB (Motor/PyMongo) for audit logs.
 - Strict type hints across all modules.

@@ -74,7 +74,7 @@ class PaymentResponse(BaseModel):
     updated_at: datetime
 
     @classmethod
-    def from_entity(cls, payment: Payment) -> "PaymentResponse":
+    def from_entity(cls, payment: Payment) -> PaymentResponse:
         return cls(
             id=payment.id,
             idempotency_key=payment.idempotency_key,
