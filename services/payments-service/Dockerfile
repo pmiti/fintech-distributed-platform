@@ -5,7 +5,7 @@
 # dependencias de desarrollo, y con menos privilegios".
 
 # --- Etapa de build: instala las dependencias de producción bloqueadas ---------
-FROM python:3.12-slim AS builder
+FROM python:3.14-slim AS builder
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.9 /uv /usr/local/bin/uv
 
@@ -20,7 +20,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 
 # --- Etapa runtime: solo .venv y código, con usuario no-root (uid 10001) ------
-FROM python:3.12-slim AS runtime
+FROM python:3.14-slim AS runtime
 
 RUN groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --no-create-home app

@@ -298,13 +298,25 @@ aceptación (tests) y un checkpoint de revisión humana antes del commit".
 - **Alcance**: configuración del SDK en `infrastructure/`, `trace_id` en los logs JSON
       (convive con `X-Correlation-ID`), OpenTelemetry Collector y Jaeger en compose.
       **Fuera**: centralizar logs (Loki/ELK).
+- **Auditar un pago completo (decisión 2026-12-27, viene de la Etapa 8)**: instrumentar
+      también el cliente de Redis (`opentelemetry-instrumentation-redis`), así el
+      `SET NX EX` y la liberación del lock aparecen como spans dentro de la traza del
+      pago, junto al ledger y PostgreSQL. Además, un log `INFO` cuando un request se
+      rechaza por "in progress" (hoy no deja rastro), con `trace_id` y
+      `X-Correlation-ID`: una traza dice qué pasó en una transacción y el log da el
+      detalle. Redis es telemetría operativa; el registro de negocio de un pago va por
+      los eventos del `audit-worker` (Etapas 10 a 12).
 - **Tests**: integración con un exportador en memoria (un request genera spans
-      encadenados, y el `traceparent` viaja al ledger y en el mensaje SQS).
+      encadenados, y el `traceparent` viaja al ledger y en el mensaje SQS; un pago con
+      Redis real incluye el span del lock; un rechazo por "in progress" queda en el log).
 - **Checkpoint**: frenar y esperar revisión.
 
 ### Etapa 17 — Observabilidad: métricas
 - [ ] Exponer `/metrics` (Prometheus) en ambos servicios: requests, errores y latencia
       por endpoint (señales RED), más métricas de negocio (pagos por estado final).
+      Incluye métricas del lock de request en curso (Etapa 8): locks tomados, rechazos
+      por "in progress" y fallos de Redis (fail-open); así se ve en un gráfico si Redis
+      intervino en un período.
 - **Alcance**: middleware/endpoint en `api/`, Prometheus y un dashboard de Grafana
       versionado en compose. **Fuera**: alertas.
 - **Tests**: integración (el endpoint responde y cuenta requests).

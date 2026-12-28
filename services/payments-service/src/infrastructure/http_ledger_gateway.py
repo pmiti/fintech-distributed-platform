@@ -78,7 +78,7 @@ class RetryPolicy:
             raise ValueError("Invalid retry policy")
 
     @classmethod
-    def from_settings(cls, settings: Settings) -> "RetryPolicy":
+    def from_settings(cls, settings: Settings) -> RetryPolicy:
         return cls(
             settings.ledger_retry_max_attempts,
             settings.ledger_retry_base_delay_seconds,

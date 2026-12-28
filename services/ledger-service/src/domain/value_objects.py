@@ -70,29 +70,29 @@ class Money:
             raise CurrencyMismatchError(f"Invalid currency code: {self.currency!r}")
 
     @classmethod
-    def zero(cls, currency: str) -> "Money":
+    def zero(cls, currency: str) -> Money:
         return cls(Decimal("0"), currency)
 
     def is_zero(self) -> bool:
         return self.amount == 0
 
     # Un único lugar para la regla de moneda; add, subtract y >= la reutilizan.
-    def _ensure_same_currency(self, other: "Money") -> None:
+    def _ensure_same_currency(self, other: Money) -> None:
         if self.currency != other.currency:
             raise CurrencyMismatchError(f"Cannot operate on {self.currency} and {other.currency}")
 
-    def add(self, other: "Money") -> "Money":
+    def add(self, other: Money) -> Money:
         self._ensure_same_currency(other)
         # Devuelve una instancia nueva (no muta) y la vuelve a validar al construirla.
         return Money(self.amount + other.amount, self.currency)
 
-    def subtract(self, other: "Money") -> "Money":
+    def subtract(self, other: Money) -> Money:
         """Devuelve self - other; lanza InvalidAmountError si el resultado es negativo."""
         self._ensure_same_currency(other)
         return Money(self.amount - other.amount, self.currency)
 
     # Sobrecarga de >=: permite escribir balance >= amount sin comparar por error
     # montos de monedas distintas.
-    def __ge__(self, other: "Money") -> bool:
+    def __ge__(self, other: Money) -> bool:
         self._ensure_same_currency(other)
         return self.amount >= other.amount

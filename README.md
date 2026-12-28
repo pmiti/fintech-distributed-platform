@@ -86,7 +86,7 @@ Trabajá dentro de WSL2 (Ubuntu): cloná el repo en el sistema de archivos de WS
 Requisitos:
 
 - [`uv`](https://docs.astral.sh/uv/) para dependencias y entornos virtuales. No hace
-  falta instalar Python a mano: el repo fija la versión (3.12) en `.python-version` y
+  falta instalar Python a mano: el repo fija la versión (3.14) en `.python-version` y
   `uv` la descarga si no la encuentra.
 - Docker con Docker Compose
 - GNU make (en Ubuntu/WSL: `sudo apt install make`)

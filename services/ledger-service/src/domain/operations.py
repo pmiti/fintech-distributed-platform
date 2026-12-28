@@ -40,7 +40,7 @@ class LedgerOperation:
     operation_type: OperationType
     amount: Decimal
 
-    def matches(self, other: "LedgerOperation") -> bool:
+    def matches(self, other: LedgerOperation) -> bool:
         # reference_id no se compara: es la clave por la que se buscó.
         return (
             self.account_id == other.account_id
