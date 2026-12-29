@@ -3,8 +3,9 @@
 RESPONSABILIDAD (tests unitarios de aplicación)
 Cubren: reanudar un PENDING viejo hasta COMPLETED, reutilizar los reference_id de la
 saga original, ignorar pagos recientes o ya terminados, respetar el límite y el
-orden, compensar si el crédito falla al reanudar y no frenar el lote ante una
-excepción inesperada.
+orden, compensar si el crédito falla al reanudar, no frenar el lote ante una
+excepción inesperada, saltear un pago con el lock tomado o ya resuelto desde la consulta
+y liberar el lock siempre.
 
 POO / SOLID
 - L y D: el caso de uso real corre con InMemoryPaymentRepository y fakes del ledger
@@ -31,6 +32,7 @@ from src.domain.entities import Payment, PaymentStatus
 from src.domain.value_objects import Money
 from src.infrastructure.in_memory_repository import (
     FakeLedgerGateway,
+    InMemoryIdempotencyLock,
     InMemoryPaymentRepository,
 )
 
@@ -58,7 +60,7 @@ def stored_payment(
 def build(
     repo: InMemoryPaymentRepository, ledger: FakeLedgerGateway
 ) -> RecoverPendingPaymentsUseCase:
-    return RecoverPendingPaymentsUseCase(repo, PaymentSaga(repo, ledger))
+    return RecoverPendingPaymentsUseCase(repo, PaymentSaga(repo, ledger), InMemoryIdempotencyLock())
 
 
 async def test_resumes_old_pending_payment_with_the_original_reference_ids() -> None:
@@ -151,7 +153,7 @@ async def test_unexpected_error_is_counted_and_does_not_stop_the_batch() -> None
     await repo.save(second)
 
     result = await RecoverPendingPaymentsUseCase(
-        repo, PaymentSaga(repo, ExplodingLedger())
+        repo, PaymentSaga(repo, ExplodingLedger()), InMemoryIdempotencyLock()
     ).execute(THRESHOLD)
 
     assert (result.found, result.resumed, result.errors) == (2, 0, 2)
@@ -159,3 +161,46 @@ async def test_unexpected_error_is_counted_and_does_not_stop_the_batch() -> None
         stored = await repo.get_by_id(payment.id)
         assert stored is not None
         assert stored.status is PaymentStatus.PENDING  # sigue pendiente para la próxima corrida
+
+
+async def test_payment_locked_by_another_process_is_skipped() -> None:
+    repo, ledger, lock = InMemoryPaymentRepository(), FakeLedgerGateway(), InMemoryIdempotencyLock()
+    await repo.save(stored_payment("busy", timedelta(hours=1)))
+    assert await lock.acquire("busy")  # otro proceso lo tiene
+
+    result = await RecoverPendingPaymentsUseCase(repo, PaymentSaga(repo, ledger), lock).execute(
+        THRESHOLD
+    )
+
+    assert (result.found, result.resumed, result.skipped, result.errors) == (1, 0, 1, 0)
+    assert ledger.calls == []
+
+
+class StaleRepository(InMemoryPaymentRepository):
+    """La consulta del lote devuelve un PENDING que otro proceso ya terminó."""
+
+    async def list_pending_older_than(self, cutoff: datetime, limit: int) -> list[Payment]:
+        return [stored_payment("stale", timedelta(hours=1))]
+
+    async def get_by_id(self, payment_id: UUID) -> Payment | None:
+        return stored_payment("stale", timedelta(hours=1), PaymentStatus.COMPLETED)
+
+
+async def test_payment_finished_after_the_query_is_skipped() -> None:
+    repo, ledger = StaleRepository(), FakeLedgerGateway()
+
+    result = await build(repo, ledger).execute(THRESHOLD)
+
+    assert (result.resumed, result.skipped) == (0, 1)
+    assert ledger.calls == []
+
+
+async def test_lock_is_released_even_if_the_saga_explodes() -> None:
+    repo, lock = InMemoryPaymentRepository(), InMemoryIdempotencyLock()
+    await repo.save(stored_payment("boom", timedelta(hours=1)))
+
+    await RecoverPendingPaymentsUseCase(repo, PaymentSaga(repo, ExplodingLedger()), lock).execute(
+        THRESHOLD
+    )
+
+    assert await lock.acquire("boom") is not None

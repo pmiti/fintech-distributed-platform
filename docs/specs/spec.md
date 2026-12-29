@@ -200,7 +200,7 @@ aceptación (tests) y un checkpoint de revisión humana antes del commit".
 - **Checkpoint**: frenar y esperar revisión.
 
 ### Etapa 9 — payments: Celery Beat programa la recuperación de PENDING
-- [ ] Un worker Celery y un proceso Celery Beat de `payments-service` (Redis como
+- [x] Un worker Celery y un proceso Celery Beat de `payments-service` (Redis como
       broker) que ejecutan periódicamente el caso de uso de la Etapa 5.
 - **Alcance**: app Celery y tarea en `infrastructure/` (la tarea solo arma
       dependencias y llama al caso de uso; como las tareas de Celery son síncronas,

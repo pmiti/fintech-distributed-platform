@@ -15,8 +15,7 @@ POO / SOLID
 - D: el lock también se inyecta como protocolo (IdempotencyLock): en producción es
   Redis, en los tests un fake en memoria.
 - I: la recuperación depende de PendingPaymentFinder (un método) y no de todo
-  PaymentRepository; así el repositorio Postgres puede seguir cumpliendo
-  PaymentRepository hasta que implemente la consulta.
+  PaymentRepository: solo pide listar los PENDING viejos y releer un pago.
 - Composición: el caso de uso "tiene" un repositorio y un gateway, no hereda.
 - Value Object de salida: CreatePaymentResult (frozen) dice si el pago se creó o es
   una repetición idempotente, para que la capa api elija 201 o 200 sin adivinar.
@@ -46,6 +45,10 @@ toma los PENDING creados hace más que un umbral y vuelve a correr la saga compl
 como los reference_id son determinísticos, el ledger reconoce los pasos ya hechos y
 no repite el movimiento. El umbral evita tocar pagos que otro request todavía está
 procesando.
+Antes de reanudar cada pago toma el IdempotencyLock con su clave (el mismo que usa la
+creación): si otro request o corrida lo tiene, lo saltea (skipped). Con el lock tomado
+relee el pago, porque la lista puede estar desactualizada: si ya no está PENDING,
+también lo saltea. Así dos corridas solapadas no reanudan el mismo pago.
 
 LOCK DE REQUEST EN CURSO
 Antes de buscar la clave, el caso de uso toma un IdempotencyLock por clave. Si otro
@@ -71,12 +74,13 @@ Límites actuales:
   uso no maneja la transacción, así que no puede reintentar él).
 - El caso de uso no sabe de transacciones: cada save() del repositorio confirma por su
   cuenta. El PENDING queda durable ANTES del débito, así que si el proceso cae a mitad
-  de la saga el rastro sobrevive y RecoverPendingPaymentsUseCase puede reanudarlo, pero
-  nada lo dispara todavía (Etapas 6 y 9) y, entre el débito y el save final, el pago
-  figura PENDING aunque el dinero ya se movió. No hay outbox.
+  de la saga el rastro sobrevive y RecoverPendingPaymentsUseCase lo reanuda (por comando
+  o con Celery Beat). Entre el débito y el save final, el pago figura PENDING aunque el
+  dinero ya se movió. No hay outbox.
 - La recuperación asume que el ledger deduplica por reference_id (reintentar un paso ya
-  hecho no falla). No hay bloqueo entre dos recuperaciones simultáneas: el dinero no se
-  duplica (idempotencia del ledger) pero ambas podrían intentar guardar el estado final.
+  hecho no falla). El lock por pago es best-effort: sin Redis, o si vence antes de que
+  termine la saga, dos procesos pueden reanudar el mismo pago; el dinero no se duplica
+  (idempotencia del ledger) pero ambos intentan guardar el estado final.
 - Solo se captura LedgerOperationError; cualquier otra excepción (p. ej. un fallo de
   save() tras el débito) se propaga.
 """
@@ -87,7 +91,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID, uuid4, uuid5
 
-from src.domain.entities import Payment
+from src.domain.entities import Payment, PaymentStatus
 from src.domain.exceptions import (
     IdempotencyConflictError,
     LedgerOperationError,
@@ -236,8 +240,12 @@ class GetPaymentUseCase:
         return payment
 
 
-# Contrato mínimo de la recuperación (ISP): un solo método, definido junto a quien lo usa.
+# Contrato mínimo de la recuperación (ISP): solo lectura, definido junto a quien lo usa.
 class PendingPaymentFinder(Protocol):
+    async def get_by_id(self, payment_id: UUID) -> Payment | None:
+        """Devuelve el pago, o None si no existe."""
+        ...
+
     async def list_pending_older_than(self, cutoff: datetime, limit: int) -> list[Payment]:
         """Pagos PENDING creados antes de `cutoff`, los más viejos primero, hasta `limit`."""
         ...
@@ -249,30 +257,51 @@ class RecoveryResult:
     found: int  # PENDING huérfanos encontrados
     resumed: int  # saga reanudada sin errores inesperados (el pago pudo terminar FAILED, etc.)
     errors: int  # pagos cuya reanudación lanzó una excepción inesperada
+    skipped: int = 0  # pagos tomados por otro proceso o que ya no estaban PENDING
 
 
 class RecoverPendingPaymentsUseCase:
     """Reanuda la saga de los pagos PENDING más viejos que un umbral."""
 
-    def __init__(self, finder: PendingPaymentFinder, saga: PaymentSaga) -> None:
+    def __init__(
+        self, finder: PendingPaymentFinder, saga: PaymentSaga, lock: IdempotencyLock
+    ) -> None:
         self._finder = finder
         self._saga = saga
+        self._lock = lock
 
     async def execute(self, older_than: timedelta, limit: int = 100) -> RecoveryResult:
         cutoff = datetime.now(UTC) - older_than
         pending = await self._finder.list_pending_older_than(cutoff, limit)
-        resumed = errors = 0
+        resumed = errors = skipped = 0
         for payment in pending:
             # Un pago que falla de forma inesperada no debe frenar al resto del lote:
             # se cuenta y se sigue; volverá a aparecer en la próxima corrida.
             try:
-                await self._saga.run(payment)
+                if await self._resume(payment):
+                    resumed += 1
+                else:
+                    skipped += 1
             except Exception:
                 logger.exception("Could not recover payment %s", payment.id)
                 errors += 1
-            else:
-                resumed += 1
-        return RecoveryResult(found=len(pending), resumed=resumed, errors=errors)
+        return RecoveryResult(len(pending), resumed, errors, skipped)
+
+    # False: no le toca a este proceso (lock ocupado o pago ya resuelto).
+    async def _resume(self, payment: Payment) -> bool:
+        token = await self._lock.acquire(payment.idempotency_key)
+        if token is None:
+            return False
+        try:
+            # Se relee con el lock tomado: otro proceso pudo terminarlo después de la
+            # consulta del lote.
+            current = await self._finder.get_by_id(payment.id)
+            if current is None or current.status is not PaymentStatus.PENDING:
+                return False
+            await self._saga.run(current)
+            return True
+        finally:
+            await self._lock.release(payment.idempotency_key, token)
 
 
 # Los dos casos de uso comparten un repositorio, y por tanto una transacción: se
