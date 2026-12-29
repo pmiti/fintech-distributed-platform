@@ -4,8 +4,8 @@
 # ARQUITECTURA GENERAL (monorepo)
 # - ledger-service: core contable. PostgreSQL (ACID estricto). [implementado]
 # - payments-service: orquestador de transferencias. PostgreSQL + Redis
-#   (lock de request en curso y broker). [implementado con PostgreSQL, HTTP hacia el
-#   ledger y el lock en Redis; el broker de Celery está pendiente]
+#   (lock de request en curso y broker de Celery). Procesos: API (payments-service),
+#   payments-worker y payments-beat (misma imagen). [implementado]
 # - audit-worker: consumidor asíncrono Celery + MongoDB (persistencia políglota)
 #   + LocalStack S3. [pendiente]
 # - qa-suite: control de calidad (Pytest, JSON Schema, Playwright). [pendiente]
@@ -19,9 +19,10 @@
 # - Hecho: recuperación de pagos PENDING huérfanos (comando), reintentos hacia el ledger
 #   y Redis como lock de request en curso (el UNIQUE de PostgreSQL sigue siendo la
 #   garantía; si Redis cae el servicio sigue sin lock).
-# - Pendiente: Celery Beat (broker en Redis), mensajería y autenticación JWT.
+# - Hecho: recuperación periódica con Celery Beat y un worker (broker en Redis).
+# - Pendiente: mensajería y autenticación JWT.
 #
-# POO/SOLID: no aplica POO. S: un contenedor por responsabilidad (base y API).
+# POO/SOLID: no aplica POO. S: un contenedor por responsabilidad (base, API, worker, beat).
 # Notas: "cada servicio es dueño de su base; el entorno se levanta igual en
 # cualquier máquina".
 #
@@ -105,9 +106,10 @@ services:
       timeout: 5s
       retries: 5
 
-  # Redis solo guarda locks efímeros (con vencimiento): no necesita persistir nada, así
-  # que se desactivan snapshots y AOF. Si el contenedor se reinicia, se pierden los
-  # locks en curso y no pasa nada: PostgreSQL protege igual. Sin volumen a propósito.
+  # Redis guarda locks efímeros (con vencimiento) y los mensajes de Celery: no necesita
+  # persistir nada, así que se desactivan snapshots y AOF. Si el contenedor se reinicia se
+  # pierden, y no pasa nada: PostgreSQL protege los pagos y beat publica otra tarea. Sin
+  # volumen a propósito.
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--save", "", "--appendonly", "no"]
@@ -125,7 +127,7 @@ services:
       DATABASE_URL: postgresql+asyncpg://payments:${PAYMENTS_DB_PASSWORD:-payments_dev_password}@payments-db:5432/payments
       # Dentro de la red de compose se usa el nombre del servicio y su puerto interno.
       LEDGER_SERVICE_URL: http://ledger-service:8000
-      # Base lógica 0 para los locks; la 1 queda reservada al broker de Celery (Etapa 9).
+      # Base lógica 0 para los locks; la 1 es el broker de Celery.
       REDIS_URL: redis://redis:6379/0
       SERVICE_NAME: payments-service
       LOG_LEVEL: INFO
@@ -155,6 +157,42 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+# Ejecuta las tareas. Misma imagen que la API: cambia el comando. Espera a la API sana
+  # porque es ella quien migra la base.
+  payments-worker:
+    build: ./services/payments-service
+    environment: &payments-celery-env
+      DATABASE_URL: postgresql+asyncpg://payments:${PAYMENTS_DB_PASSWORD:-payments_dev_password}@payments-db:5432/payments
+      LEDGER_SERVICE_URL: http://ledger-service:8000
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      SERVICE_NAME: payments-worker
+      LOG_LEVEL: INFO
+    command: ["celery", "-A", "src.worker:celery_app", "worker", "--concurrency=1"]
+    depends_on:
+      payments-service:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Solo publica la tarea cada intervalo. Debe haber UNA sola réplica: dos beat duplican
+  # las publicaciones. El archivo de programación va a /tmp (el usuario no escribe /app).
+  payments-beat:
+    build: ./services/payments-service
+    environment:
+      <<: *payments-celery-env
+      SERVICE_NAME: payments-beat
+    command:
+      - celery
+      - -A
+      - src.worker:celery_app
+      - beat
+      - --schedule
+      - /tmp/celerybeat-schedule
+    depends_on:
+      redis:
+        condition: service_healthy
 
 # Volumen con nombre: los datos sobreviven a docker compose down (sin -v).
 volumes:

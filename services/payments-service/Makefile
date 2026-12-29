@@ -7,7 +7,8 @@
 #
 # POO/SOLID: no aplica POO. S: cada target hace una sola cosa (test-unit no toca la
 # base; test-integration la usa; test-all encadena ambos; migrate solo migra; run solo
-# arranca la API; recover corre la recuperación una vez; typecheck solo analiza el código, sin ejecutarlo).
+# arranca la API; recover corre la recuperación una vez; worker y beat la corren de
+# forma periódica; typecheck solo analiza el código, sin ejecutarlo).
 #
 # LIMITACIONES
 # - Ningún target levanta Postgres, Redis ni crea bases: se asume docker compose up -d
@@ -35,7 +36,7 @@ TEST_REDIS_URL ?= redis://127.0.0.1:6379/15
 
 # Son nombres de tarea, no archivos: sin esto, un archivo llamado "test-all" haría
 # que make considere el target como ya construido.
-.PHONY: test-unit test-integration test-all migrate migrate-test run recover typecheck lint format
+.PHONY: test-unit test-integration test-all migrate migrate-test run recover worker beat typecheck lint format
 
 # Se limita a tests/unit para que sea unitario aunque tengas TEST_DATABASE_URL
 # exportada en tu shell.
@@ -69,6 +70,14 @@ run:
 # Otros valores: uv run python -m src.recover_pending --older-than-minutes 10 --limit 50
 recover:
 	uv run python -m src.recover_pending
+
+# Worker y beat locales (en dos terminales): usan CELERY_BROKER_URL, DATABASE_URL,
+# REDIS_URL y LEDGER_SERVICE_URL del .env. Debe haber un solo beat.
+worker:
+	uv run celery -A src.worker:celery_app worker --concurrency=1
+
+beat:
+	uv run celery -A src.worker:celery_app beat --schedule /tmp/celerybeat-schedule
 
 # Análisis estático con mypy (config en [tool.mypy] de pyproject.toml). Es lo que
 # verifica que los fakes y repositorios cumplan los Protocol: Python no lo comprueba

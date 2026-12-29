@@ -19,7 +19,8 @@ en el código. Si falta DATABASE_URL, el proceso falla al arrancar (fail fast) e
 lugar de conectarse a una base equivocada".
 ledger_service_url y ledger_timeout_seconds los consume el composition root
 (src/api/main.py) para construir el httpx.AsyncClient de HttpLedgerGateway; los
-ledger_retry_* configuran su RetryPolicy (también los usa el comando de recuperación).
+ledger_retry_* configuran su RetryPolicy (también en la recuperación). celery_broker_url
+y recovery_* los usan el worker y beat (celery_app.py).
 """
 
 from functools import lru_cache
@@ -51,6 +52,14 @@ class Settings(BaseSettings):
     # Debe superar lo máximo que puede tardar una saga: débito + crédito + compensación,
     # cada uno hasta 3 intentos de 5 s (~45 s) más las esperas del backoff.
     idempotency_lock_ttl_seconds: int = Field(default=60, ge=1)
+    # Celery (worker y beat). La API no lo usa, por eso es opcional. Base lógica 1 de
+    # Redis: separada de los locks (base 0).
+    celery_broker_url: str | None = None
+    # Cada cuánto Beat dispara la recuperación, antigüedad mínima de un PENDING (debe
+    # superar lo que tarda una saga) y máximo de pagos por corrida.
+    recovery_interval_seconds: int = Field(default=60, ge=1)
+    recovery_older_than_minutes: int = Field(default=5, ge=1)
+    recovery_batch_size: int = Field(default=100, ge=1)
     health_check_timeout_seconds: float = 2.0
     # Literal: un nivel inválido (p. ej. "VERBOSE") falla al arrancar, no en el log.
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

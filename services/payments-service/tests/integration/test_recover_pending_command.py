@@ -40,7 +40,7 @@ from src.domain.entities import PaymentStatus
 from src.infrastructure.config import Settings
 from src.infrastructure.database import create_engine, create_session_factory
 from src.infrastructure.postgres_repository import PostgresPaymentRepository
-from src.recover_pending import recover_pending
+from src.infrastructure.recovery import recover_pending
 from tests.integration.test_payments_api import FakeLedgerService, body
 
 DATABASE_URL = os.getenv("TEST_DATABASE_URL")
