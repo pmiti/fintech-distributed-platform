@@ -6,8 +6,8 @@ crédito y compensación); consultar un pago; reanudar los pagos PENDING huérfa
 No conoce HTTP ni SQL.
 
 POO / SOLID
-- D (inyección de dependencias): reciben PaymentRepository y LedgerGateway por el
-  constructor y no importan nada de infrastructure.
+- D (inyección de dependencias): reciben PaymentRepository, LedgerGateway y
+  PaymentEventPublisher por el constructor y no importan nada de infrastructure.
 - S: un caso de uso por clase y por operación; las reglas de transición viven en
   Payment y las de monto en Money, aquí solo se decide el orden de los pasos. La
   saga vive en PaymentSaga (una sola razón de cambio) y la usan CreatePaymentUseCase
@@ -31,6 +31,13 @@ Decisión de diseño: un fallo del ledger NO se propaga como excepción. El pago
 resultado persistido y consultable; se devuelve el Payment con su estado final
 (FAILED, COMPENSATED...) y el llamador decide cómo responder. Solo se propagan los
 errores de validación de entrada (monto, misma cuenta, conflicto de idempotencia).
+
+EVENTOS
+Después de guardar el estado final, PaymentSaga publica un PaymentEvent, tanto al crear
+como al recuperar. Nunca antes del save(), para no anunciar algo que no quedó guardado.
+Si publicar falla, se registra en el log y el pago se devuelve igual: el dinero ya se
+movió y el estado ya está confirmado. Ese evento se pierde (también si el proceso cae
+entre el commit y la publicación); un reintento idempotente no lo vuelve a publicar.
 
 REFERENCE_ID POR PASO
 El ledger deduplica por reference_id (UNIQUE) y rechaza con 409 reutilizarlo con otra
@@ -76,7 +83,7 @@ Límites actuales:
   cuenta. El PENDING queda durable ANTES del débito, así que si el proceso cae a mitad
   de la saga el rastro sobrevive y RecoverPendingPaymentsUseCase lo reanuda (por comando
   o con Celery Beat). Entre el débito y el save final, el pago figura PENDING aunque el
-  dinero ya se movió. No hay outbox.
+  dinero ya se movió. No hay outbox: un evento que no se pudo publicar no se reenvía.
 - La recuperación asume que el ledger deduplica por reference_id (reintentar un paso ya
   hecho no falla). El lock por pago es best-effort: sin Redis, o si vence antes de que
   termine la saga, dos procesos pueden reanudar el mismo pago; el dinero no se duplica
@@ -92,13 +99,19 @@ from typing import Protocol
 from uuid import UUID, uuid4, uuid5
 
 from src.domain.entities import Payment, PaymentStatus
+from src.domain.events import PaymentEvent
 from src.domain.exceptions import (
     IdempotencyConflictError,
     LedgerOperationError,
     PaymentNotFoundError,
     RequestInProgressError,
 )
-from src.domain.repositories import IdempotencyLock, LedgerGateway, PaymentRepository
+from src.domain.repositories import (
+    IdempotencyLock,
+    LedgerGateway,
+    PaymentEventPublisher,
+    PaymentRepository,
+)
 from src.domain.value_objects import Money
 
 logger = logging.getLogger(__name__)
@@ -117,15 +130,35 @@ def _step_reference(payment_id: UUID, step: str) -> UUID:
 
 
 class PaymentSaga:
-    """Corre los pasos de la saga sobre un pago PENDING y guarda su estado final."""
+    """Corre la saga sobre un pago PENDING, guarda su estado final y publica el evento."""
 
-    def __init__(self, payments: PaymentRepository, ledger: LedgerGateway) -> None:
+    def __init__(
+        self,
+        payments: PaymentRepository,
+        ledger: LedgerGateway,
+        publisher: PaymentEventPublisher,
+    ) -> None:
         self._payments = payments
         self._ledger = ledger
+        self._publisher = publisher
 
     # Sirve para un pago recién creado y para reanudar uno huérfano: los reference_id
     # son los mismos, así que repetir un paso ya hecho no mueve el dinero otra vez.
     async def run(self, payment: Payment) -> Payment:
+        await self._execute(payment)
+        # Un solo punto de publicación para los cuatro finales, ya confirmados.
+        await self._publish(payment)
+        return payment
+
+    # Publicar es secundario: un fallo del broker no debe convertir en error un pago cuyo
+    # dinero ya se movió. Por eso se captura todo y solo se registra.
+    async def _publish(self, payment: Payment) -> None:
+        try:
+            await self._publisher.publish(PaymentEvent.from_payment(payment))
+        except Exception:
+            logger.exception("Could not publish event for payment %s", payment.id)
+
+    async def _execute(self, payment: Payment) -> None:
         try:
             await self._ledger.debit(
                 payment.source_account_id, payment.amount, _step_reference(payment.id, "debit")
@@ -133,7 +166,7 @@ class PaymentSaga:
         except LedgerOperationError as error:
             payment.mark_failed(str(error))
             await self._payments.save(payment)
-            return payment
+            return
 
         try:
             await self._ledger.credit(
@@ -142,15 +175,15 @@ class PaymentSaga:
                 _step_reference(payment.id, "credit"),
             )
         except LedgerOperationError as credit_error:
-            return await self._compensate(payment, credit_error)
+            await self._compensate(payment, credit_error)
+            return
 
         payment.mark_completed()
         await self._payments.save(payment)
-        return payment
 
     # Devuelve el dinero a la cuenta de origen. El motivo guardado siempre incluye
     # el error del crédito; si la compensación también falla, se agregan ambos.
-    async def _compensate(self, payment: Payment, credit_error: LedgerOperationError) -> Payment:
+    async def _compensate(self, payment: Payment, credit_error: LedgerOperationError) -> None:
         reason = f"Credit failed: {credit_error}"
         try:
             await self._ledger.credit(
@@ -163,17 +196,20 @@ class PaymentSaga:
         else:
             payment.mark_compensated(reason)
         await self._payments.save(payment)
-        return payment
 
 
 class CreatePaymentUseCase:
     """Crea un pago idempotente y ejecuta la saga; devuelve el pago ya en estado final."""
 
     def __init__(
-        self, payments: PaymentRepository, ledger: LedgerGateway, lock: IdempotencyLock
+        self,
+        payments: PaymentRepository,
+        ledger: LedgerGateway,
+        lock: IdempotencyLock,
+        publisher: PaymentEventPublisher,
     ) -> None:
         self._payments = payments
-        self._saga = PaymentSaga(payments, ledger)
+        self._saga = PaymentSaga(payments, ledger, publisher)
         self._lock = lock
 
     async def execute(

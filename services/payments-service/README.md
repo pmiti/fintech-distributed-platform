@@ -105,7 +105,13 @@ curl -i -X POST localhost:8002/api/v1/payments \
 
 Resultado esperado: `201` con `"status":"COMPLETED"`. Repetir el mismo `curl` devuelve `200` y el mismo pago, sin mover dinero otra vez. `curl localhost:8000/accounts/$A` muestra saldo `70.00` y la cuenta `$B`, `30.00`. Un monto mayor al saldo da `201` con `"status":"FAILED"` (el ledger rechazó el débito). Para ver la traza: `docker compose logs ledger-service payments-service | grep demo-trace`.
 
+## Eventos de pago
+
+Cuando un pago llega a su estado final (al crearlo o al recuperarlo) se emite `PaymentCompleted`, `PaymentFailed`, `PaymentCompensated` o `PaymentCompensationFailed`, con el formato de [`contracts/payment-events/v1.json`](../../contracts/payment-events/v1.json). Todavía no hay cola: el evento solo se escribe en el log (`Payment event: {...}`).
+
 ## Limitaciones conocidas
+
+- Los eventos se publican después del commit, sin outbox: si el proceso cae entre ambos, o si publicar falla, el evento se pierde (el fallo queda en el log).
 
 - El `PENDING` se confirma en su propia transacción antes de llamar al ledger y la conexión no se retiene durante el HTTP. Si el proceso cae a mitad de la saga, el pago queda `PENDING` (y, tras el débito, con el dinero ya movido); Celery Beat lo reanuda (o `make recover` a mano) cuando supera el umbral de antigüedad.
 - Entre el débito y el guardado del estado final, el pago figura `PENDING` aunque el dinero ya se haya movido.

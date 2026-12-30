@@ -1,7 +1,7 @@
 """Armado de dependencias de la recuperación de pagos PENDING.
 
 RESPONSABILIDAD (capa: infrastructure)
-Crear las implementaciones concretas (PostgreSQL, cliente HTTP del ledger y lock), correr
+Crear las implementaciones concretas (PostgreSQL, cliente HTTP del ledger, lock y publicador), correr
 RecoverPendingPaymentsUseCase una vez y cerrar los recursos. Lo usan el comando
 (src/recover_pending.py) y la tarea de Celery (celery_app.py).
 
@@ -27,6 +27,7 @@ from src.application.use_cases import PaymentSaga, RecoverPendingPaymentsUseCase
 from src.domain.repositories import IdempotencyLock
 from src.infrastructure.config import Settings
 from src.infrastructure.database import create_engine, create_session_factory
+from src.infrastructure.event_publisher import LoggingPaymentEventPublisher
 from src.infrastructure.http_ledger_gateway import HttpLedgerGateway, RetryPolicy
 from src.infrastructure.idempotency_lock import NullIdempotencyLock, RedisIdempotencyLock
 from src.infrastructure.postgres_repository import PostgresPaymentRepository
@@ -59,7 +60,9 @@ async def recover_pending(
     try:
         repository = PostgresPaymentRepository(create_session_factory(engine))
         saga = PaymentSaga(
-            repository, HttpLedgerGateway(ledger_client, RetryPolicy.from_settings(settings))
+            repository,
+            HttpLedgerGateway(ledger_client, RetryPolicy.from_settings(settings)),
+            LoggingPaymentEventPublisher(),
         )
         use_case = RecoverPendingPaymentsUseCase(repository, saga, lock)
         return await use_case.execute(older_than, limit)

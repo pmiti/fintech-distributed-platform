@@ -33,6 +33,7 @@ from src.domain.value_objects import Money
 from src.infrastructure.in_memory_repository import (
     FakeLedgerGateway,
     InMemoryIdempotencyLock,
+    InMemoryPaymentEventPublisher,
     InMemoryPaymentRepository,
 )
 
@@ -60,7 +61,9 @@ def stored_payment(
 def build(
     repo: InMemoryPaymentRepository, ledger: FakeLedgerGateway
 ) -> RecoverPendingPaymentsUseCase:
-    return RecoverPendingPaymentsUseCase(repo, PaymentSaga(repo, ledger), InMemoryIdempotencyLock())
+    return RecoverPendingPaymentsUseCase(
+        repo, PaymentSaga(repo, ledger, InMemoryPaymentEventPublisher()), InMemoryIdempotencyLock()
+    )
 
 
 async def test_resumes_old_pending_payment_with_the_original_reference_ids() -> None:
@@ -153,7 +156,9 @@ async def test_unexpected_error_is_counted_and_does_not_stop_the_batch() -> None
     await repo.save(second)
 
     result = await RecoverPendingPaymentsUseCase(
-        repo, PaymentSaga(repo, ExplodingLedger()), InMemoryIdempotencyLock()
+        repo,
+        PaymentSaga(repo, ExplodingLedger(), InMemoryPaymentEventPublisher()),
+        InMemoryIdempotencyLock(),
     ).execute(THRESHOLD)
 
     assert (result.found, result.resumed, result.errors) == (2, 0, 2)
@@ -168,9 +173,9 @@ async def test_payment_locked_by_another_process_is_skipped() -> None:
     await repo.save(stored_payment("busy", timedelta(hours=1)))
     assert await lock.acquire("busy")  # otro proceso lo tiene
 
-    result = await RecoverPendingPaymentsUseCase(repo, PaymentSaga(repo, ledger), lock).execute(
-        THRESHOLD
-    )
+    result = await RecoverPendingPaymentsUseCase(
+        repo, PaymentSaga(repo, ledger, InMemoryPaymentEventPublisher()), lock
+    ).execute(THRESHOLD)
 
     assert (result.found, result.resumed, result.skipped, result.errors) == (1, 0, 1, 0)
     assert ledger.calls == []
@@ -199,8 +204,8 @@ async def test_lock_is_released_even_if_the_saga_explodes() -> None:
     repo, lock = InMemoryPaymentRepository(), InMemoryIdempotencyLock()
     await repo.save(stored_payment("boom", timedelta(hours=1)))
 
-    await RecoverPendingPaymentsUseCase(repo, PaymentSaga(repo, ExplodingLedger()), lock).execute(
-        THRESHOLD
-    )
+    await RecoverPendingPaymentsUseCase(
+        repo, PaymentSaga(repo, ExplodingLedger(), InMemoryPaymentEventPublisher()), lock
+    ).execute(THRESHOLD)
 
     assert await lock.acquire("boom") is not None

@@ -1,4 +1,4 @@
-"""Fakes en memoria: repositorio de pagos, gateway del ledger y lock de requests.
+"""Fakes en memoria: repositorio, gateway del ledger, lock y publicador de eventos.
 
 RESPONSABILIDAD (capa: infrastructure)
 Implementar los contratos del dominio sin base de datos ni red, para tests
@@ -8,6 +8,7 @@ POO / SOLID
 - L: InMemoryPaymentRepository sustituye a un PaymentRepository y FakeLedgerGateway
   a un LedgerGateway sin cambiar los casos de uso.
 - D: depende de las abstracciones y entidades del dominio.
+- InMemoryPaymentEventPublisher guarda los eventos para que el test los inspeccione.
 - Protocol sin herencia: cumplen los contratos solo por sus firmas (mypy lo verifica
   en las fixtures de los tests, que los anotan con el protocolo).
 
@@ -31,6 +32,7 @@ from datetime import datetime
 from uuid import UUID
 
 from src.domain.entities import Payment, PaymentStatus
+from src.domain.events import PaymentEvent
 from src.domain.exceptions import LedgerOperationError
 from src.domain.value_objects import Money
 
@@ -107,6 +109,19 @@ class InMemoryIdempotencyLock:
     async def release(self, key: str, token: str) -> None:
         if self.held.get(key) == token:
             del self.held[key]
+
+
+class InMemoryPaymentEventPublisher:
+    """Cumple PaymentEventPublisher: acumula los eventos; con fail=True lanza al publicar."""
+
+    def __init__(self, fail: bool = False) -> None:
+        self._fail = fail
+        self.events: list[PaymentEvent] = []
+
+    async def publish(self, event: PaymentEvent) -> None:
+        if self._fail:
+            raise RuntimeError("Publisher unavailable")
+        self.events.append(event)
 
 
 # frozen=True: un registro de llamada es un hecho histórico, no debe mutar.

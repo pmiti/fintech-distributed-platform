@@ -46,6 +46,7 @@ from src.domain.value_objects import Money
 from src.infrastructure.in_memory_repository import (
     FakeLedgerGateway,
     InMemoryIdempotencyLock,
+    InMemoryPaymentEventPublisher,
     InMemoryPaymentRepository,
     LedgerCall,
 )
@@ -64,7 +65,9 @@ def repo() -> PaymentRepository:
 def build(
     repo: PaymentRepository, ledger: LedgerGateway, lock: IdempotencyLock | None = None
 ) -> CreatePaymentUseCase:
-    return CreatePaymentUseCase(repo, ledger, lock or InMemoryIdempotencyLock())
+    return CreatePaymentUseCase(
+        repo, ledger, lock or InMemoryIdempotencyLock(), InMemoryPaymentEventPublisher()
+    )
 
 
 async def pay_result(
