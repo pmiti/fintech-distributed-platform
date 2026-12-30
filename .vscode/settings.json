@@ -1,7 +1,23 @@
+// Ajustes de VS Code para este monorepo (entorno).
+// Responsabilidad: configurar el intérprete, la terminal y el panel de Testing.
+// POO/SOLID: no aplica.
+// Notas: "los dos servicios tienen paquetes llamados tests y src, que chocan si pytest
+// los carga juntos; por eso el panel de Testing apunta a un servicio por vez".
+// Para cambiar de servicio: comentar una línea "python.testing.cwd" y descomentar la
+// otra. Si el panel falla por imports, revisar el intérprete con "Python: Select
+// Interpreter". No afecta a la terminal ni al CI.
 {
     "python-envs.defaultEnvManager": "ms-python.python:system",
+
+    // Tests de ledger-service.
+    // "python.testing.cwd": "${workspaceFolder}/services/ledger-service",
+
+    // Tests de payments-service.
+    "python.testing.cwd": "${workspaceFolder}/services/payments-service",
+
+    // Relativo a cwd: sirve para los dos servicios.
     "python.testing.pytestArgs": [
-        "services"
+        "tests"
     ],
     "python.testing.unittestEnabled": false,
     "python.testing.pytestEnabled": true,
