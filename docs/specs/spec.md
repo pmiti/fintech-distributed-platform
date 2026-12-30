@@ -213,7 +213,7 @@ aceptación (tests) y un checkpoint de revisión humana antes del commit".
 - **Checkpoint**: frenar y esperar revisión.
 
 ### Etapa 10 — Contrato de eventos de pago y puerto `PaymentEventPublisher`
-- [ ] Definir el contrato JSON de los eventos (`PaymentCompleted`, `PaymentFailed`,
+- [x] Definir el contrato JSON de los eventos (`PaymentCompleted`, `PaymentFailed`,
       `PaymentCompensated`, `PaymentCompensationFailed`) y el `Protocol`
       `PaymentEventPublisher`, con una implementación en memoria.
 - **Alcance**:

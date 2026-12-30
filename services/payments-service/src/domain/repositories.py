@@ -1,8 +1,9 @@
-"""Contratos del dominio: repositorio de pagos, gateway hacia el ledger y lock de requests.
+"""Contratos del dominio: repositorio de pagos, gateway del ledger, lock y publicador.
 
 RESPONSABILIDAD (capa: domain)
-Definir QUÉ necesita el negocio de la persistencia, del ledger y de un lock de
-requests en curso, sin decir CÓMO se implementa (base de datos, HTTP, Redis, memoria).
+Definir QUÉ necesita el negocio de la persistencia, del ledger, de un lock de requests
+en curso y de la publicación de eventos, sin decir CÓMO se implementa (base de datos,
+HTTP, Redis, cola, memoria).
 
 POO / SOLID
 - D: el dominio define los contratos y la infraestructura se adapta a ellos
@@ -11,7 +12,8 @@ POO / SOLID
 - typing.Protocol (polimorfismo sin herencia): una clase cumple el protocolo si
   tiene métodos con firmas compatibles, sin declararlo ni heredar de él.
 - I: son protocolos separados porque son razones de cambio distintas (persistencia,
-  servicio externo, exclusión mutua). IdempotencyLock tiene solo dos métodos.
+  servicio externo, exclusión mutua). IdempotencyLock tiene solo dos métodos y
+  PaymentEventPublisher uno.
   PaymentRepository sigue siendo uno solo (no se parte en Reader/Writer como en ledger-service) porque aún no hay un
   consumidor que necesite solo una mitad.
 
@@ -27,12 +29,15 @@ DuplicateIdempotencyKeyError si otra transacción ya guardó esa clave.
 IdempotencyLock es un lock con vencimiento: acquire() devuelve un token o None si otro
 request ya lo tiene, y release() solo libera si el token es el propio. Es una mejora
 de la respuesta, no la garantía: la unicidad la da PostgreSQL (UNIQUE).
+PaymentEventPublisher se llama después de confirmar el estado final: si falla o el
+proceso cae antes, el evento se pierde (no hay outbox).
 """
 
 from typing import Protocol
 from uuid import UUID
 
 from src.domain.entities import Payment
+from src.domain.events import PaymentEvent
 from src.domain.value_objects import Money
 
 
@@ -73,4 +78,10 @@ class IdempotencyLock(Protocol):
 
     async def release(self, key: str, token: str) -> None:
         """Libera el lock solo si sigue siendo de `token` (no pisa el de otro request)."""
+        ...
+
+
+class PaymentEventPublisher(Protocol):
+    async def publish(self, event: PaymentEvent) -> None:
+        """Publica el resultado de un pago ya confirmado. Puede lanzar si el envío falla."""
         ...

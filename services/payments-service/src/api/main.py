@@ -24,7 +24,8 @@ middleware (Correlation-ID) -> router (valida con Pydantic) -> CreatePaymentUseC
 IdempotencyLock (Redis: un segundo request con la misma clave recibe 409 mientras el
 primero procesa) -> PostgresPaymentRepository (una transacción corta por save/lectura: el PENDING se
 confirma antes del ledger) + HttpLedgerGateway (que reenvía X-Correlation-ID al
-ledger) -> estado final confirmado en otra transacción -> respuesta.
+ledger) -> estado final confirmado en otra transacción -> evento (hoy solo al log) ->
+respuesta.
 
 CICLO DE VIDA
 El engine, el httpx.AsyncClient y (si hay REDIS_URL) el cliente de Redis se crean aquí (no
@@ -59,6 +60,7 @@ from src.infrastructure.database import (
     create_session_factory,
     is_database_available,
 )
+from src.infrastructure.event_publisher import LoggingPaymentEventPublisher
 from src.infrastructure.http_ledger_gateway import HttpLedgerGateway, RetryPolicy
 from src.infrastructure.idempotency_lock import NullIdempotencyLock, RedisIdempotencyLock
 from src.infrastructure.logging import configure_logging
@@ -99,7 +101,7 @@ def create_app(
     # casos de uso son stateless y se comparten entre requests.
     repository = PostgresPaymentRepository(session_factory)
     use_cases = PaymentUseCases(
-        create=CreatePaymentUseCase(repository, ledger, lock),
+        create=CreatePaymentUseCase(repository, ledger, lock, LoggingPaymentEventPublisher()),
         get=GetPaymentUseCase(repository),
     )
 
